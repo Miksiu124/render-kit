@@ -242,7 +242,7 @@ def bars_plate(spec, W, H, font_fn, display_fn, margin=1.18):
     rows = spec["rows"]
     hl = set(spec.get("hl", []))
     x0 = PW * (0.1 if not vertical else 0.12); x1 = PW * (0.9 if not vertical else 0.88)
-    bottom = PH * (0.88 if not vertical else 0.60)
+    bottom = PH * (0.76 if not vertical else 0.60)
     step = (bottom - top) / len(rows)
     fl = font_fn(int(min(step * 0.42, H * (0.034 if not vertical else 0.024))), "SemiBold")
     d = ImageDraw.Draw(img)
