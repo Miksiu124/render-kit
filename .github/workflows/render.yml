@@ -1,0 +1,170 @@
+name: Render
+
+# Generic video renderer. The job content (scripts, images list, voice reference) is read at run time from a
+# private source repo with the SOURCE_TOKEN secret; results are pushed back there. Nothing about the content is
+# printed to this public log: all tool output goes to a log file that is pushed with the results.
+on:
+  workflow_dispatch:
+    inputs:
+      job:
+        description: 'Job id (a file jobs/<id> in the source repo names the input folder)'
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: render-${{ inputs.job }}
+  cancel-in-progress: false
+
+env:
+  SOURCE_REPO: Miksiu124/apify-tools
+  SHARDS: 10
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      shards: ${{ steps.p.outputs.shards }}
+    steps:
+      - name: Read job
+        id: p
+        env:
+          TOKEN: ${{ secrets.SOURCE_TOKEN }}
+        run: |
+          git clone -q --depth 1 --filter=blob:none --sparse "https://x-access-token:${TOKEN}@github.com/${SOURCE_REPO}" src > /dev/null 2>&1
+          cd src && git sparse-checkout set youtube/jobs > /dev/null 2>&1
+          ep=$(head -1 "youtube/jobs/${{ inputs.job }}") && git sparse-checkout add "$ep" > /dev/null 2>&1
+          if jq -e '(.voice.provider == "chatterbox") and ([.scenes[].lines // [] | length] | add > 12)' "$ep/episode.json" > /dev/null; then
+            echo "shards=$(seq 0 $((SHARDS - 1)) | jq -cs .)" >> "$GITHUB_OUTPUT"
+          else
+            echo "shards=[]" >> "$GITHUB_OUTPUT"
+          fi
+
+  voice:
+    needs: plan
+    if: needs.plan.outputs.shards != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJson(needs.plan.outputs.shards) }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch job input
+        env:
+          TOKEN: ${{ secrets.SOURCE_TOKEN }}
+        run: |
+          git clone -q --depth 1 --filter=blob:none --sparse "https://x-access-token:${TOKEN}@github.com/${SOURCE_REPO}" src > /dev/null 2>&1
+          cd src && git sparse-checkout set youtube/jobs youtube/voices > /dev/null 2>&1
+          ep=$(head -1 "youtube/jobs/${{ inputs.job }}") && git sparse-checkout add "$ep" > /dev/null 2>&1
+          cd .. && mkdir -p voices && cp src/youtube/voices/*.wav voices/ 2>/dev/null || true
+          echo "EP=src/$ep" >> "$GITHUB_ENV"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: pipeline/requirements.txt
+      - name: Install
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null
+          pip install -q torch==2.6.0 torchaudio==2.6.0 --index-url https://download.pytorch.org/whl/cpu
+          pip install -q -r pipeline/requirements.txt
+          pip install -q faster-whisper
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/huggingface
+          key: hf-chatterbox-whisper-v1
+      - name: Voice shard
+        run: python pipeline/tts_shard.py "$EP" tts-out "${{ matrix.shard }}" "$SHARDS" > shard.log 2>&1 || { tail -c 0 shard.log; exit 1; }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tts-${{ matrix.shard }}
+          path: tts-out/
+          retention-days: 1
+
+  render:
+    needs: [plan, voice]
+    if: always() && needs.plan.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch job input
+        env:
+          TOKEN: ${{ secrets.SOURCE_TOKEN }}
+        run: |
+          git clone -q --depth 1 --filter=blob:none --sparse "https://x-access-token:${TOKEN}@github.com/${SOURCE_REPO}" src > /dev/null 2>&1
+          cd src && git sparse-checkout set youtube/jobs youtube/voices > /dev/null 2>&1
+          ep=$(head -1 "youtube/jobs/${{ inputs.job }}") && git sparse-checkout add "$ep" > /dev/null 2>&1
+          cd .. && mkdir -p voices && cp src/youtube/voices/*.wav voices/ 2>/dev/null || true
+          echo "EP=src/$ep" >> "$GITHUB_ENV"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: pipeline/requirements.txt
+      - name: Install
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null
+          pip install -q torch==2.6.0 torchaudio==2.6.0 --index-url https://download.pytorch.org/whl/cpu
+          pip install -q -r pipeline/requirements.txt
+          pip install -q faster-whisper
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: hf-chatterbox-whisper-v1
+      - name: Restore image cache
+        env:
+          TOKEN: ${{ secrets.SOURCE_TOKEN }}
+        run: |
+          mkdir -p "$HOME/cc" "$GITHUB_WORKSPACE/../cache-dir"
+          git -C src fetch -q --depth 1 origin yt-out > /dev/null 2>&1 && \
+            git -C src archive FETCH_HEAD _cache/commons 2>/dev/null | tar -x -C "$HOME/cc" || true
+          cp -r "$HOME/cc/_cache/commons/." "$GITHUB_WORKSPACE/../cache-dir/" 2>/dev/null || true
+      - name: Pre-voiced lines
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: tts-*
+          path: out/_work/tts
+          merge-multiple: true
+      - name: Render and check
+        env:
+          COMMONS_CACHE: ${{ github.workspace }}/../cache-dir
+        run: |
+          set -o pipefail
+          ok=0
+          python pipeline/render.py "$EP" out > render.log 2>&1 && python pipeline/qa.py "$EP" out >> render.log 2>&1 && ok=1
+          echo "ok=$ok" >> "$GITHUB_ENV"
+          echo "render finished: ok=$ok"
+      - name: Push results to the source repo
+        env:
+          TOKEN: ${{ secrets.SOURCE_TOKEN }}
+        run: |
+          ep="${EP#src/}"; n=$(basename "$ep"); ch=$(basename "$(dirname "$(dirname "$ep")")")
+          url="https://x-access-token:${TOKEN}@github.com/${SOURCE_REPO}"
+          if ! git clone -q --depth 1 --branch yt-out "$url" pub > /dev/null 2>&1; then
+            mkdir pub && cd pub && git init -q -b yt-out && git remote add origin "$url" && cd ..
+          fi
+          dest="pub/$ch/$n"; rm -rf "$dest"; mkdir -p "$dest"
+          cp render.log "$dest/"
+          for f in thumbnail.png captions.srt description.txt meta.json credits.json qa.json sample.mp3; do
+            [ -f "out/$f" ] && cp "out/$f" "$dest/"
+          done
+          [ -d out/review ] && cp -r out/review "$dest/"
+          [ -f out/video.mp4 ] && split -b 45m -d -a 2 out/video.mp4 "$dest/video.mp4.part" && sha256sum out/video.mp4 | cut -d' ' -f1 > "$dest/video.sha256"
+          mkdir -p pub/_cache/commons && cp -n "$GITHUB_WORKSPACE/../cache-dir/"* pub/_cache/commons/ 2>/dev/null || true
+          cd pub
+          git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A > /dev/null && git commit -qm "render job ${{ inputs.job }}" > /dev/null
+          for i in 1 2 3 4 5; do
+            git pull -q --rebase origin yt-out > /dev/null 2>&1 || true
+            git push -q origin HEAD:yt-out > /dev/null 2>&1 && break
+            sleep $((i * 5))
+          done
+          echo "pushed"
+      - name: Fail if the render failed
+        if: env.ok != '1'
+        run: exit 1
