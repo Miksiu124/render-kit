@@ -35,7 +35,10 @@ jobs:
           git clone -q --depth 1 --filter=blob:none --sparse "https://x-access-token:${TOKEN}@github.com/${SOURCE_REPO}" src > /dev/null 2>&1
           cd src && git sparse-checkout set youtube/jobs > /dev/null 2>&1
           ep=$(head -1 "youtube/jobs/${{ inputs.job }}") && git sparse-checkout add "$ep" > /dev/null 2>&1
-          if jq -e '(.voice.provider == "chatterbox") and ([.scenes[].lines // [] | length] | add > 12)' "$ep/episode.json" > /dev/null; then
+          ls "$ep" || { echo "episode dir missing: $ep"; exit 1; }
+          n=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(sum(len(s.get("lines") or []) for s in d["scenes"]) if (d.get("voice") or {}).get("provider") == "chatterbox" else 0)' "$ep/episode.json")
+          echo "chatterbox lines: $n"
+          if [ "$n" -gt 12 ]; then
             echo "shards=$(seq 0 $((SHARDS - 1)) | jq -cs .)" >> "$GITHUB_OUTPUT"
           else
             echo "shards=[]" >> "$GITHUB_OUTPUT"
