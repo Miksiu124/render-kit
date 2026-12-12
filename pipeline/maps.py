@@ -247,8 +247,26 @@ def bars_plate(spec, W, H, font_fn, display_fn, margin=1.18):
     fl = font_fn(int(min(step * 0.42, H * (0.034 if not vertical else 0.024))), "SemiBold")
     d = ImageDraw.Draw(img)
     labw = max(d.textlength(r[0], font=fl) for r in rows) + PW * 0.02
-    vmax = max(r[1] for r in rows)
-    valw = d.textlength(_fmt(vmax, spec), font=fl) + PW * 0.02
+    vmax = max(max(r[1] for r in rows), 0)
+    vmin = min(min(r[1] for r in rows), 0)
+    valw = max(d.textlength(_fmt(r[1], spec), font=fl) for r in rows) + PW * 0.02
+    if vmin < 0:
+        # Diverging bars: a zero axis, negatives to the left, values outside the bar ends.
+        span = (x1 - x0 - labw - 2 * valw)
+        zx = x0 + labw + valw + span * (-vmin) / (vmax - vmin)
+        d.line((zx, top, zx, bottom), fill=(150, 142, 128), width=max(2, int(PW * 0.002)))
+        for i, (lab, v) in enumerate(rows):
+            y = top + i * step
+            on = lab in hl
+            d.text((x0, y + step * 0.5 - fl.size * 0.6), lab, font=fl, fill=(245, 238, 225) if on else (200, 194, 182))
+            bw = span * abs(v) / (vmax - vmin)
+            a, b = (zx, zx + bw) if v >= 0 else (zx - bw, zx)
+            col = ((232, 176, 80) if v >= 0 else (214, 104, 82)) if on else ((120, 104, 78) if v >= 0 else (122, 78, 66))
+            d.rectangle((a, y + step * 0.18, b, y + step * 0.82), fill=col)
+            t = _fmt(v, spec)
+            tx = b + PW * 0.012 if v >= 0 else a - PW * 0.012 - d.textlength(t, font=fl)
+            d.text((tx, y + step * 0.5 - fl.size * 0.6), t, font=fl, fill=(245, 238, 225))
+        return _grain(img, vig=0.25)
     for i, (lab, v) in enumerate(rows):
         y = top + i * step
         on = lab in hl
