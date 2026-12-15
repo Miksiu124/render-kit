@@ -269,9 +269,25 @@ class Voice:
         voices = r.json().get("voices", [])
         print("elevenlabs voices: " + "; ".join(f"{x['name']} = {x['voice_id']}" for x in voices), flush=True)
         hit = [x for x in voices if x["name"].lower().startswith(name.lower())]
+        if hit:
+            return hit[0]["voice_id"]
+        # not in the account yet: find it in the shared Voice Library and add it
+        r = requests.get("https://api.elevenlabs.io/v1/shared-voices", params={"search": name, "page_size": 30},
+                         headers=h, timeout=30)
+        r.raise_for_status()
+        shared = r.json().get("voices", [])
+        print("elevenlabs library: " + "; ".join(
+            f"{x.get('name')} [{x.get('language')}/{x.get('accent')}, {x.get('cloned_by_count')} uses] = {x.get('voice_id')}"
+            for x in shared[:15]), flush=True)
+        hit = [x for x in shared if (x.get("name") or "").lower().startswith(name.lower())]
         if not hit:
-            raise RuntimeError(f"no ElevenLabs voice named {name!r} in this account")
-        return hit[0]["voice_id"]
+            raise RuntimeError(f"no ElevenLabs voice named {name!r} in the account or the library")
+        best = max(hit, key=lambda x: x.get("cloned_by_count") or 0)
+        a = requests.post(f"https://api.elevenlabs.io/v1/voices/add/{best['public_owner_id']}/{best['voice_id']}",
+                          json={"new_name": best["name"]}, headers=h, timeout=30)
+        print(f"elevenlabs add {best['name']}: {a.status_code} {a.text[:200]}", flush=True)
+        a.raise_for_status()
+        return a.json().get("voice_id", best["voice_id"])
 
     def _eleven(self, text, seed=0):
         """One ElevenLabs take as float32 mono at SR (raw 16-bit PCM requested at the same rate)."""
