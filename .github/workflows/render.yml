@@ -136,6 +136,7 @@ jobs:
       - name: Render and check
         env:
           COMMONS_CACHE: ${{ github.workspace }}/../cache-dir
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
         run: |
           set -o pipefail
           ok=0

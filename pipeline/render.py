@@ -226,6 +226,15 @@ class Voice:
         v = ep.get("voice", {})
         self.lang = ep.get("lang", "pl")
         self.ref = v.get("ref")
+        self.provider = v.get("provider", "chatterbox")
+        if self.provider == "elevenlabs":
+            # voice_id is required; model and settings are optional. The API key comes from ELEVENLABS_API_KEY.
+            self.ref = v["voice_id"]
+            self.el = {"model_id": v.get("model", "eleven_multilingual_v2"),
+                       "voice_settings": {"stability": v.get("stability", 0.5),
+                                          "similarity_boost": v.get("similarity", 0.75),
+                                          "style": v.get("style", 0.0), "use_speaker_boost": True,
+                                          "speed": v.get("speed", 1.0)}}
         self.kw = {"exaggeration": v.get("exaggeration", 0.5), "cfg_weight": v.get("cfg_weight", 0.5),
                    "temperature": v.get("temperature", 0.8)}
         self.model = None
@@ -243,6 +252,24 @@ class Voice:
         ref = norm_words(text)
         return edit_distance(ref, hyp) / max(1, len(ref)), " ".join(hyp)
 
+    def _eleven(self, text, seed=0):
+        """One ElevenLabs take as float32 mono at SR (raw 16-bit PCM requested at the same rate)."""
+        import os
+        import time
+        import requests
+        body = dict(self.el, text=text, seed=seed)
+        for k in range(5):
+            r = requests.post(f"https://api.elevenlabs.io/v1/text-to-speech/{self.ref}",
+                              params={"output_format": f"pcm_{SR}"}, json=body, timeout=120,
+                              headers={"xi-api-key": os.environ["ELEVENLABS_API_KEY"]})
+            if r.status_code in (429, 500, 502, 503) and k < 4:
+                time.sleep(5 * (k + 1)); continue
+            if r.status_code != 200:
+                raise RuntimeError(f"ElevenLabs {r.status_code}: {r.text[:300]}")
+            break
+        wav = np.frombuffer(r.content, dtype="<i2").astype(np.float32) / 32768.0
+        return trim_silence(wav)
+
     def _load(self):
         from chatterbox.mtl_tts import ChatterboxMultilingualTTS
         try:
@@ -251,7 +278,8 @@ class Voice:
             self.model = ChatterboxMultilingualTTS.from_pretrained(device="cpu")
 
     def say(self, text):
-        key = hashlib.sha1(json.dumps([text, self.lang, self.ref, self.kw]).encode()).hexdigest()[:16]
+        extra = [self.el] if self.provider == "elevenlabs" else []
+        key = hashlib.sha1(json.dumps([text, self.lang, self.ref, self.kw] + extra).encode()).hexdigest()[:16]
         p = self.cache / f"{key}.npy"
         if p.exists():
             side = p.with_suffix(".json")  # QA record written by a tts_shard.py job
@@ -262,6 +290,22 @@ class Voice:
             n = int(SR * (0.35 + 0.062 * len(text)))
             t = np.arange(n) / SR
             wav = (0.15 * np.sin(2 * np.pi * 180 * t) * (np.sin(2 * np.pi * 3 * t) > 0)).astype(np.float32)
+        elif self.provider == "elevenlabs":
+            best = None
+            for attempt in range(2):  # each take costs credits: retry only a clearly bad take
+                wav = self._eleven(text, seed=int(key[:8], 16) % 100000 + attempt * 7919)
+                try:
+                    w, heard = self._wer(wav, text)
+                except Exception as e:
+                    w, heard = 0.0, f"asr unavailable: {e}"
+                if best is None or w < best[0]:
+                    best = (w, wav, heard, attempt)
+                if w <= 0.3:
+                    break
+            w, wav, heard, attempt = best
+            self.report.append({"text": text, "wer": round(w, 3), "heard": heard, "takes": attempt + 1,
+                                "seconds": round(len(wav) / SR, 2)})
+            p.with_suffix(".json").write_text(json.dumps(self.report[-1], ensure_ascii=False), encoding="utf-8")
         else:
             import torch
             if self.model is None:

@@ -9,3 +9,8 @@ into a narrated 16:9 or 9:16 video with captions, a thumbnail and a speech-to-te
 - `.github/workflows/render.yml` runs it on GitHub Actions for job folders kept in a private source repo.
 
 Fonts: Bebas Neue and Montserrat (SIL Open Font License, see `pipeline/fonts`).
+
+## ElevenLabs voice (optional)
+Set `"voice": {"provider": "elevenlabs", "voice_id": "<id>", "model": "eleven_multilingual_v2", "stability": 0.5,
+"similarity": 0.75, "style": 0, "speed": 1.0}` in the episode file. Needs the repo secret `ELEVENLABS_API_KEY`.
+Lines are voiced in the render job (no shards), checked with speech-to-text and re-voiced once if clearly wrong.
