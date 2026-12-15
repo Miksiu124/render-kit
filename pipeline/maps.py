@@ -130,7 +130,12 @@ def _ramp(t):
 
 
 def _fmt(v, spec):
-    s = spec.get("fmt", "{:,.0f}").format(v).replace(",", " ").replace(".", ",") if isinstance(v, (int, float)) else str(v)
+    if not isinstance(v, (int, float)):
+        s = str(v)
+    elif spec.get("locale") == "en":  # 1,234.5
+        s = spec.get("fmt", "{:,.0f}").format(v)
+    else:  # Polish style: 1 234,5
+        s = spec.get("fmt", "{:,.0f}").format(v).replace(",", " ").replace(".", ",")
     return s + spec.get("unit", "")
 
 
@@ -168,7 +173,10 @@ def _title(img, spec, W, H, font_fn, display_fn, PW, PH):
 
 def choropleth_plate(spec, W, H, font_fn, display_fn, margin=1.18):
     """Poland by voivodeship. spec = {"title", "note" (source), "values": {"mazowieckie": 123, ...},
-    "unit", "fmt", "labels": true, "hl": ["mazowieckie"]}"""
+    "unit", "fmt", "labels": true, "hl": ["mazowieckie"]}.
+    With "region": "europe" the units are countries, keyed by English name (Natural Earth NAME, e.g. "Czechia")."""
+    if spec.get("region") == "europe":
+        return _europe_choropleth(spec, W, H, font_fn, display_fn, margin)
     PW, PH = int(W * margin), int(H * margin)
     vertical = H > W
     img = Image.new("RGB", (PW, PH), (24, 30, 38))
@@ -230,6 +238,99 @@ def choropleth_plate(spec, W, H, font_fn, display_fn, margin=1.18):
         d.line([(lx + i, ly), (lx + i, ly + lh)], fill=_ramp(i / lw))
     d.text((lx, ly + lh * 1.6), _fmt(lo, spec), font=fl, fill=(200, 195, 185))
     t = _fmt(hi, spec); d.text((lx + lw - d.textlength(t, font=fl), ly + lh * 1.6), t, font=fl, fill=(200, 195, 185))
+    return img
+
+
+EUROPE_BBOX = (-11.5, 34.0, 34.5, 71.5)
+
+
+def _europe_choropleth(spec, W, H, font_fn, display_fn, margin=1.18):
+    """Countries of Europe coloured by value; countries without a value are drawn as neutral land."""
+    PW, PH = int(W * margin), int(H * margin)
+    vertical = H > W
+    img = Image.new("RGB", (PW, PH), (24, 30, 38))
+    top = _title(Image.new("RGB", (PW, PH)), spec, W, H, font_fn, display_fn, PW, PH)  # measure only
+    if vertical:
+        top += PH * 0.035
+    lon0, lat0, lon1, lat1 = spec.get("bbox", EUROPE_BBOX)
+    k = math.cos(math.radians((lat0 + lat1) / 2))
+    area_t = top + PH * 0.01
+    area_h = PH * (0.86 if not vertical else 0.66) - area_t
+    area_w = PW * (0.84 if not vertical else 0.9)
+    s = min(area_w / ((lon1 - lon0) * k), area_h / (lat1 - lat0))
+    ox = PW / 2 - (lon1 - lon0) * k * s / 2 + (PW * 0.06 if not vertical else 0)
+    oy = area_t + (area_h - (lat1 - lat0) * s) / 2
+
+    def xy(lon, lat):
+        return (ox + (lon - lon0) * k * s, oy + (lat1 - lat) * s)
+
+    def inside(ring):
+        return any(lon0 - 8 <= p[0] <= lon1 + 8 and lat0 - 4 <= p[1] <= lat1 + 4 for p in ring)
+
+    vals = spec["values"]
+    nums = [v for v in vals.values() if isinstance(v, (int, float))]
+    lo, hi = spec.get("range", (min(nums), max(nums)))
+    hl = set(spec.get("hl", []))
+    d = ImageDraw.Draw(img)
+    feats = ne("ne_50m_admin_0_countries")["features"]
+
+    def key(f):
+        pr = f["properties"]
+        for c in ("NAME", "NAME_EN", "ADMIN", "NAME_LONG"):
+            if pr.get(c) in vals:
+                return pr[c]
+        return pr.get("NAME")
+
+    cents, outlines = {}, []
+    for f in feats:
+        name = key(f)
+        if name in ("Greenland",) and name not in vals:
+            continue
+        v = vals.get(name)
+        col = _ramp((v - lo) / (hi - lo or 1)) if isinstance(v, (int, float)) else (44, 50, 58)
+        best = None
+        for ring in _rings(f["geometry"]):
+            if not inside(ring):
+                continue
+            pts = [xy(*p[:2]) for p in ring]
+            d.polygon(pts, fill=col)
+            outlines.append((name, pts))
+            a = abs(sum(pts[i][0] * pts[i - 1][1] - pts[i - 1][0] * pts[i][1] for i in range(len(pts)))) / 2
+            if best is None or a > best[0]:
+                best = (a, pts)
+        if best and name in vals:
+            xs = [p[0] for p in best[1]]; ys = [p[1] for p in best[1]]
+            cents[name] = (sum(xs) / len(xs), sum(ys) / len(ys), best[0])
+    for name, pts in outlines:
+        d.line(pts + [pts[0]], fill=(16, 18, 22) if name not in hl else (250, 240, 220), width=2 if name not in hl else 6)
+    img = _grain(img)
+    # title over a soft dark panel, drawn after the map so land never covers it
+    panel = Image.new("L", (PW, PH), 0)
+    ImageDraw.Draw(panel).rectangle((0, 0, PW, top + PH * 0.01), fill=150)
+    img = Image.composite(Image.new("RGB", (PW, PH), (18, 22, 28)), img, panel.filter(ImageFilter.GaussianBlur(PH * 0.03)))
+    _title(img, spec, W, H, font_fn, display_fn, PW, PH)
+    d = ImageDraw.Draw(img)
+    if spec.get("labels", True):
+        fl = font_fn(int(H * (0.022 if not vertical else 0.015)), "Bold")
+        min_area = (PW * PH) * spec.get("label_min_area", 0.0005)
+        for name, (cx, cy, area) in cents.items():
+            if area < min_area and name not in hl:
+                continue
+            off = spec.get("label_offset", {}).get(name, (0, 0))
+            t = _fmt(vals[name], spec)
+            tw = d.textlength(t, font=fl)
+            d.text((cx + off[0] * PW - tw / 2, cy + off[1] * PH - fl.size * 0.6), t, font=fl, fill=(250, 246, 238),
+                   stroke_width=4, stroke_fill=(15, 15, 15))
+    fl = font_fn(int(H * (0.018 if not vertical else 0.015)), "Medium")
+    lw, lh = PW * 0.22, PH * 0.012
+    lx, ly = PW * (0.1 if not vertical else 0.12), (PH * 0.9) if not vertical else (top + PH * 0.005)
+    for i in range(int(lw)):
+        d.line([(lx + i, ly), (lx + i, ly + lh)], fill=_ramp(i / lw))
+    d.text((lx, ly + lh * 1.6), _fmt(lo, spec), font=fl, fill=(200, 195, 185))
+    t = _fmt(hi, spec); d.text((lx + lw - d.textlength(t, font=fl), ly + lh * 1.6), t, font=fl, fill=(200, 195, 185))
+    if spec.get("nodata"):
+        d.rectangle((lx + lw + PW * 0.04, ly, lx + lw + PW * 0.055, ly + lh), fill=(44, 50, 58))
+        d.text((lx + lw + PW * 0.06, ly - lh * 0.4), spec["nodata"], font=fl, fill=(200, 195, 185))
     return img
 
 
