@@ -229,7 +229,7 @@ class Voice:
         self.provider = v.get("provider", "chatterbox")
         if self.provider == "elevenlabs":
             # voice_id is required; model and settings are optional. The API key comes from ELEVENLABS_API_KEY.
-            self.ref = v["voice_id"]
+            self.ref = v.get("voice_id") or self._eleven_voice(v["voice_name"])
             self.el = {"model_id": v.get("model", "eleven_multilingual_v2"),
                        "voice_settings": {"stability": v.get("stability", 0.5),
                                           "similarity_boost": v.get("similarity", 0.75),
@@ -251,6 +251,27 @@ class Voice:
         hyp = norm_words(" ".join(s.text for s in segs))
         ref = norm_words(text)
         return edit_distance(ref, hyp) / max(1, len(ref)), " ".join(hyp)
+
+    @staticmethod
+    def _eleven_voice(name):
+        """Look up a voice id by name among the account's voices; also log the plan's character balance."""
+        import os
+        import requests
+        h = {"xi-api-key": os.environ["ELEVENLABS_API_KEY"]}
+        try:
+            sub = requests.get("https://api.elevenlabs.io/v1/user/subscription", headers=h, timeout=30).json()
+            print(f"elevenlabs plan {sub.get('tier')}: {sub.get('character_count')}/{sub.get('character_limit')} characters used",
+                  flush=True)
+        except Exception as e:
+            print(f"elevenlabs subscription lookup failed: {e}", flush=True)
+        r = requests.get("https://api.elevenlabs.io/v2/voices", params={"search": name, "page_size": 100}, headers=h, timeout=30)
+        r.raise_for_status()
+        voices = r.json().get("voices", [])
+        print("elevenlabs voices: " + "; ".join(f"{x['name']} = {x['voice_id']}" for x in voices), flush=True)
+        hit = [x for x in voices if x["name"].lower().startswith(name.lower())]
+        if not hit:
+            raise RuntimeError(f"no ElevenLabs voice named {name!r} in this account")
+        return hit[0]["voice_id"]
 
     def _eleven(self, text, seed=0):
         """One ElevenLabs take as float32 mono at SR (raw 16-bit PCM requested at the same rate)."""
