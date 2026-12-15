@@ -166,6 +166,7 @@ def prepare_plate(src, W, H, margin=1.18, focus=(0.5, 0.5), mode="cover"):
     s = min(PW / im.width, PH / im.height) * 0.94
     fg = im.resize((round(im.width * s), round(im.height * s)), Image.LANCZOS)
     bg.paste(fg, ((PW - fg.width) // 2, (PH - fg.height) // 2))
+    bg.info["contain"] = True  # picture sits inside a blurred frame: close-ups stay on the picture
     return bg
 
 
@@ -204,6 +205,50 @@ def card_plate(card, W, H, margin=1.18):
             d.text((cx - w / 2, y + s.size * 0.8), ln, font=s, fill=(200, 190, 175))
             y += s.size * 1.35
     return img
+
+
+def card_layers(card, W, H, bg=None, margin=1.18):
+    """Text card split in two: a background plate the camera moves over (a blurred, darkened picture from a
+    neighbouring scene, or the plain paper card) and screen-space text layers that animate in on their own.
+    Returns (plate, [(rgb, alpha) for kicker+rule, title+sub])."""
+    if bg is not None:
+        im = prepare_plate(bg, W, H, margin, mode="cover")
+        small = im.resize((im.width // 4, im.height // 4), Image.BILINEAR).filter(ImageFilter.GaussianBlur(int(W * 0.004)))
+        arr = np.asarray(small.resize(im.size, Image.BILINEAR), np.float32)
+        gray = arr.mean(2, keepdims=True)
+        arr = (gray * 0.55 + arr * 0.45) * 0.36 + np.array([12, 9, 6], np.float32)
+        plate = Image.fromarray(arr.clip(0, 255).astype(np.uint8))
+    else:
+        plate = card_plate({"title": ""}, W, H, margin)
+    vertical = H > W
+    layers = [Image.new("RGBA", (W, H), (0, 0, 0, 0)) for _ in range(2)]
+    dk, dt = ImageDraw.Draw(layers[0]), ImageDraw.Draw(layers[1])
+    cx, cy = W // 2, H // 2
+    big = display_font(int(H * (0.14 if not vertical else 0.075)))
+    lines = wrap(card.get("title", ""), big, W * 0.8, dt)
+    y = cy - len(lines) * big.size / 2
+    accent = (214, 168, 92)
+    if card.get("kicker"):
+        k = font(int(H * (0.03 if not vertical else 0.019)), "SemiBold")
+        kt = card["kicker"].upper()
+        kw = dk.textlength(kt, font=k)
+        ky = y - k.size * 2.6
+        dk.text((cx - kw / 2, ky), kt, font=k, fill=accent, stroke_width=2, stroke_fill=(0, 0, 0, 160))
+        rw = max(kw * 0.35, W * 0.05)
+        dk.rectangle((cx - rw / 2, ky + k.size * 1.55, cx + rw / 2, ky + k.size * 1.55 + max(2, H // 400)), fill=accent)
+    for ln in lines:
+        w = dt.textlength(ln, font=big)
+        dt.text((cx - w / 2, y), ln, font=big, fill=(244, 236, 220), stroke_width=max(2, big.size // 40),
+                stroke_fill=(0, 0, 0, 170))
+        y += big.size
+    if card.get("sub"):
+        sf = font(int(H * (0.032 if not vertical else 0.021)), "Medium")
+        for ln in wrap(card["sub"], sf, W * 0.7, dt):
+            w = dt.textlength(ln, font=sf)
+            dt.text((cx - w / 2, y + sf.size * 0.8), ln, font=sf, fill=(214, 204, 188), stroke_width=2,
+                    stroke_fill=(0, 0, 0, 160))
+            y += sf.size * 1.35
+    return plate, [(l.convert("RGB"), l.getchannel("A")) for l in layers]
 
 
 def wrap(text, f, maxw, d):
@@ -446,6 +491,21 @@ def music_bed(seconds, seed=1, mood="dark"):
     return y[: int(seconds * sr)].astype(np.float32)
 
 
+def whoosh(dur=0.8, seed=0, gain=0.035):
+    """Filtered-noise swell (rises, peaks at ~60 %, falls): a quiet transition sound, no samples needed."""
+    from scipy.signal import lfilter
+    rng = np.random.default_rng(seed)
+    n = int(dur * SR)
+    x = rng.normal(0, 1, n)
+    lo = lfilter([0.06], [1, -0.94], x)
+    lo2 = lfilter([0.06], [1, -0.94], lo)
+    band = lo - lo2  # rough band-pass
+    tt = np.linspace(0, 1, n)
+    env = np.where(tt < 0.6, (tt / 0.6) ** 2, ((1 - tt) / 0.4) ** 1.5)
+    y = band * env
+    return (y / (np.abs(y).max() + 1e-9) * gain).astype(np.float32)
+
+
 # ---------------------------------------------------------------- captions
 def chunk_caption(text, maxc):
     words, out, cur = text.split(), [], ""
@@ -460,19 +520,50 @@ def chunk_caption(text, maxc):
     return out
 
 
-def caption_image(text, W, H, vertical):
-    f = font(int(H * (0.042 if not vertical else 0.034)), "Bold")
+def caption_image(words, active, W, H, vertical, highlight=None):
+    """Burned-in caption. Shorts: big type, the word being spoken in the accent colour."""
+    f = font(int(H * (0.042 if not vertical else 0.047)), "Bold" if not vertical else "ExtraBold")
     d0 = ImageDraw.Draw(Image.new("RGB", (1, 1)))
-    lines = wrap(text, f, W * (0.8 if not vertical else 0.84), d0)
-    lh = int(f.size * 1.25)
-    h = lh * len(lines) + 20
+    maxw = W * (0.8 if not vertical else 0.86)
+    sp = d0.textlength(" ", font=f)
+    lines, cur, cw = [], [], 0
+    for i, w in enumerate(words):
+        ww = d0.textlength(w, font=f)
+        if cur and cw + sp + ww > maxw:
+            lines.append(cur); cur, cw = [], 0
+        cur.append((i, w, ww)); cw += (sp if len(cur) > 1 else 0) + ww
+    if cur:
+        lines.append(cur)
+    lh = int(f.size * 1.22)
+    h = lh * len(lines) + 24
     img = Image.new("RGBA", (W, h), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    for i, ln in enumerate(lines):
-        w = d.textlength(ln, font=f)
-        x = (W - w) / 2; y = 10 + i * lh
-        d.text((x, y), ln, font=f, fill=(255, 255, 255), stroke_width=max(3, f.size // 11), stroke_fill=(0, 0, 0))
+    for li, ln in enumerate(lines):
+        tw = sum(x[2] for x in ln) + sp * (len(ln) - 1)
+        x = (W - tw) / 2; y = 12 + li * lh
+        for i, w, ww in ln:
+            fill = tuple(highlight) if (highlight and i == active) else (255, 255, 255)
+            d.text((x, y), w, font=f, fill=fill, stroke_width=max(3, f.size // (11 if not vertical else 8)),
+                   stroke_fill=(0, 0, 0))
+            x += ww + sp
     return img
+
+
+def hook_layer(text, W, H, accent):
+    """Opening title for Shorts (first ~2.5 s): big display type near the top."""
+    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    f = display_font(int(H * 0.082))
+    lines = wrap(text.upper(), f, W * 0.86, d)
+    while len(lines) > 3 and f.size > 60:
+        f = display_font(int(f.size * 0.88)); lines = wrap(text.upper(), f, W * 0.86, d)
+    y = H * 0.13
+    for k, ln in enumerate(lines):
+        w = d.textlength(ln, font=f)
+        fill = tuple(accent) if k == len(lines) - 1 else (255, 255, 255)
+        d.text(((W - w) / 2, y), ln, font=f, fill=fill, stroke_width=9, stroke_fill=(0, 0, 0))
+        y += f.size * 0.98
+    return img.convert("RGB"), img.getchannel("A")
 
 
 def fmt_srt(t):
@@ -495,49 +586,79 @@ def main():
     vertical = ep.get("format") == "short"
     W, H = (1080, 1920) if vertical else (1920, 1080)
 
-    # 1) images
-    credits, plates = [], []
+    # 1) images. A scene shows one picture ("image"), several ("images": [...], cut between within the scene),
+    # a code-drawn plate (map / choropleth / bars) or a text card (drawn over a blurred neighbouring picture).
+    credits, shots_of, srcs, kinds = [], [], [], []
     seen = {}
+
+    def commons(name):
+        if name not in seen:
+            dest = work / "img" / f"{len(seen):03}.jpg"
+            side = work / "img" / f"{dest.stem}.json"
+            if dest.exists() and side.exists():
+                rec = json.loads(side.read_text())
+            else:
+                try:
+                    rec = fetch_commons(name, dest, a.offline)
+                except RuntimeError as e:
+                    print(f"WARNING: {e}; skipping this picture", flush=True)
+                    return None
+                side.write_text(json.dumps(rec))
+            seen[name] = (dest, rec); credits.append(rec)
+        return seen[name]
+
     for i, sc in enumerate(scenes):
-        img = sc.get("image")
-        if isinstance(img, str) and img.startswith("File:"):
-            if img not in seen:
-                dest = work / "img" / f"{len(seen):03}.jpg"
-                if dest.exists() and (work / "img" / f"{dest.stem}.json").exists():
-                    rec = json.loads((work / "img" / f"{dest.stem}.json").read_text())
-                else:
-                    try:
-                        rec = fetch_commons(img, dest, a.offline)
-                    except RuntimeError as e:
-                        print(f"WARNING: {e}; reusing the previous picture", flush=True)
-                        prev = plates[-1] if plates else (card_plate({"title": ""}, W, H), None)
-                        plates.append(prev)
-                        continue
-                    (work / "img" / f"{dest.stem}.json").write_text(json.dumps(rec))
-                seen[img] = (dest, rec); credits.append(rec)
-            dest, rec = seen[img]
-            if sc.get("thumb"):
+        names = ([sc["image"]] if isinstance(sc.get("image"), str) else []) + list(sc.get("images", []))
+        focus = tuple(sc.get("focus", (0.5, 0.4)))
+        shots, first = [], None
+        for name in names:
+            if name.startswith("File:"):
+                got = commons(name)
+                if not got:
+                    continue
+                dest, rec = got
+            elif name.startswith("local:"):
+                dest, rec = epdir / name[6:], sc.get("credit")
+                if rec and rec not in credits:
+                    credits.append(rec)
+            else:
+                continue
+            first = first or dest
+            if sc.get("thumb") and not THUMB_SRC.get("path"):
                 THUMB_SRC.update(path=dest, focus=sc.get("thumb_focus", (0.5, 0.25)))
-            plate = prepare_plate(dest, W, H, focus=tuple(sc.get("focus", (0.5, 0.4))), mode=sc.get("fit", "auto"))
-            plates.append((plate, rec))
-        elif isinstance(img, str) and img.startswith("local:"):
-            p = epdir / img[6:]
-            plates.append((prepare_plate(p, W, H, focus=tuple(sc.get("focus", (0.5, 0.4))), mode=sc.get("fit", "auto")),
-                           sc.get("credit")))
-            if sc.get("credit"):
-                credits.append(sc["credit"])
+            shots.append((prepare_plate(dest, W, H, focus=focus, mode=sc.get("fit", "auto")), rec))
+        if names:
+            kinds.append("img")
+            if not shots:  # every picture failed: reuse the previous scene's first shot
+                shots = [shots_of[-1][0]] if shots_of else [(card_plate({"title": ""}, W, H), None)]
         elif "map" in sc:
             from maps import map_plate
-            plates.append((map_plate(sc["map"], W, H, font, display_font), None))
+            kinds.append("plate"); shots = [(map_plate(sc["map"], W, H, font, display_font), None)]
         elif "choropleth" in sc:
             from maps import choropleth_plate
-            plates.append((choropleth_plate(sc["choropleth"], W, H, font, display_font), None))
+            kinds.append("plate"); shots = [(choropleth_plate(sc["choropleth"], W, H, font, display_font), None)]
         elif "bars" in sc:
             from maps import bars_plate
-            plates.append((bars_plate(sc["bars"], W, H, font, display_font), None))
+            kinds.append("plate"); shots = [(bars_plate(sc["bars"], W, H, font, display_font), None)]
         else:
-            plates.append((card_plate(sc.get("card", {"title": ""}), W, H), None))
+            kinds.append("card"); shots = []
+        shots_of.append(shots); srcs.append(first)
         print(f"image {i + 1}/{len(scenes)} ready", flush=True)
+    cards = {}
+    for i, sc in enumerate(scenes):
+        if kinds[i] != "card":
+            continue
+        bg = None
+        card = sc.get("card", {"title": ""})
+        if ep.get("card_bg", "image") == "image" and card.get("bg", True) is not False:
+            if isinstance(card.get("bg"), str) and card["bg"].startswith("File:"):
+                got = commons(card["bg"]); bg = got[0] if got else None
+            else:
+                near = sorted((j for j in range(len(scenes)) if srcs[j]), key=lambda j: (abs(j - i), j < i))
+                bg = srcs[near[0]] if near else None
+        plate, layers = card_layers(card, W, H, bg)
+        shots_of[i] = [(plate, None)]; cards[i] = layers
+    plates = [sh[0] for sh in shots_of]  # first shot per scene (thumbnail fallback)
 
     # 2) narration
     voice = Voice(ep, work / "tts", fake=a.fake_tts)
@@ -599,23 +720,37 @@ def main():
     env = np.convolve((np.abs(voice_track) > 0.02).astype(np.float32), np.ones(int(0.4 * SR)) / (0.4 * SR), "same")
     duck = 1 - 0.45 * np.clip(env * 3, 0, 1)
     mix = voice_track + bed * 0.07 * duck
+    if ep.get("sfx", True):  # soft air whoosh under each scene change
+        for k_ in range(1, len(timeline)):
+            wv = whoosh(seed=k_)
+            st = int((timeline[k_][0] - 0.45) * SR)
+            if 0 <= st and st + len(wv) <= len(mix):
+                mix[st:st + len(wv)] += wv
     fade = int(2 * SR); mix[-fade:] *= np.linspace(1, 0, fade)
     from scipy.io import wavfile
     wavfile.write(work / "mix.wav", SR, (np.clip(mix, -1, 1) * 32767).astype(np.int16))
 
-    # 4) captions (srt + per-chunk images)
-    maxc = 30 if vertical else 48
-    cap_events, srt = [], []
+    # 4) captions: chunks for the .srt; on screen each word lights up as it is spoken (time split by word length)
+    maxc = 18 if vertical else 42
+    cap_events, srt = [], []  # (start, end, words, word_starts)
     for _, _, caps in timeline:
         for cap, c0, c1 in caps:
+            words = cap.split()
+            if not words:
+                continue
+            wts = [len(w) + 2 for w in words]
+            starts, acc = [], 0
+            for wt in wts:
+                starts.append(c0 + (c1 - c0) * acc / sum(wts)); acc += wt
             chunks = chunk_caption(cap, maxc)
-            tot = sum(len(c) for c in chunks)
-            cc = c0
+            wi = 0
             for ch in chunks:
-                d = (c1 - c0) * len(ch) / tot
-                cap_events.append((cc, cc + d, ch)); cc += d
-    for k, (c0, c1, ch) in enumerate(cap_events):
-        srt.append(f"{k + 1}\n{fmt_srt(c0)} --> {fmt_srt(c1)}\n{ch}\n")
+                n = len(ch.split())
+                end = starts[wi + n] if wi + n < len(words) else c1
+                cap_events.append((starts[wi], end, words[wi:wi + n], starts[wi:wi + n]))
+                wi += n
+    for k, (c0, c1, ws, _) in enumerate(cap_events):
+        srt.append(f"{k + 1}\n{fmt_srt(c0)} --> {fmt_srt(c1)}\n{' '.join(ws)}\n")
     (out / "captions.srt").write_text("\n".join(srt), encoding="utf-8")
 
     # 5) frames -> ffmpeg
@@ -627,33 +762,67 @@ def main():
         "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-shortest", "-movflags", "+faststart",
         str(out / "video.mp4")], stdin=subprocess.PIPE)
     credit_font = font(int(H * (0.016 if not vertical else 0.011)), "Medium")
-    XF = 0.6  # crossfade seconds
-    moves = []
+    XF, XS = 0.6, 0.2  # crossfade between scenes / between shots inside a scene
+    accent = ep.get("accent", [255, 196, 64])
+    shot_len = ep.get("shot_seconds", 3.2 if vertical else 6.5)
+    ROT = ["in", "out", "left", "right", "up", "in"]
+    OPP = {"in": "out", "out": "in", "left": "right", "right": "left", "up": "down", "down": "up"}
+    shots, scene_t0 = [], []
     for i, sc in enumerate(scenes):
-        mv = sc.get("move") or ["in", "out", "left", "right", "up", "in"][i % 6]
-        moves.append(mv)
+        s0, s1, caps = timeline[i]
+        s0 = 0 if i == 0 else s0
+        scene_t0.append(s0)
+        mv = sc.get("move") or ROT[i % 6]
+        imgs = shots_of[i]
+        n = 1
+        if kinds[i] == "img":
+            n = sc.get("shots") or max(1, round((s1 - s0) / shot_len))
+            n = max(n, len(imgs)) if not sc.get("shots") else n
+        # cut points: equal split, snapped to the nearest narration line start when one is close
+        cuts = [s0 + (s1 - s0) * j / n for j in range(n + 1)]
+        starts = [c[1] for c in caps]
+        for j in range(1, n):
+            near = min(starts, key=lambda x: abs(x - cuts[j]), default=None)
+            if near is not None and abs(near - cuts[j]) < min(1.5, shot_len * 0.4) and cuts[j - 1] + 1.2 < near < cuts[j + 1] - 1.2:
+                cuts[j] = near - 0.1
+        det = tuple(sc.get("detail", sc.get("focus", (0.5, 0.38))))
+        for j in range(n):
+            plate, rec = imgs[j % len(imgs)]
+            m, v = j % len(imgs), j // len(imgs)
+            base = mv if m == 0 else ["out", "right", "in", "left"][m % 4]
+            if kinds[i] != "img":
+                path = cam_path(mv, det)
+            elif plate.info.get("contain"):
+                path = cam_path([base, "detail", "detail_out", OPP.get(base, "in")][v % 4], det)
+            else:  # wide, close-up on the focus, close-up elsewhere in the picture, wide the other way
+                alt = (0.3 if det[0] > 0.5 else 0.7, 0.55)
+                path = [cam_path(base, det), cam_path("detail", det), cam_path("detail", alt),
+                        cam_path(OPP.get(base, "in"), det)][v % 4]
+            shots.append({"t0": cuts[j], "t1": cuts[j + 1], "plate": plate, "rec": rec, "scene": i,
+                          "path": path, "xf_out": XS if j < n - 1 else XF})
+    for k in range(len(shots)):
+        shots[k]["xf_in"] = shots[k - 1]["xf_out"] if k else 0
+    hook = None
+    if vertical and ep.get("hook", ep.get("thumb_text")):
+        hook = hook_layer(ep.get("hook", ep.get("thumb_text")), W, H, accent)
+    moves = [sc.get("move") or ROT[i % 6] for i, sc in enumerate(scenes)]
 
-    def cam(plate, mv, p):
+    def cam(plate, path, p):
         PW, PH = plate.size
         e = p * p * (3 - 2 * p)  # smoothstep
-        if mv == "in":
-            vw = PW * (0.98 - 0.13 * e); cx, cy = PW / 2, PH / 2
-        elif mv == "out":
-            vw = PW * (0.85 + 0.13 * e); cx, cy = PW / 2, PH / 2
-        elif mv in ("left", "right"):
-            vw = PW * 0.86; s = (e if mv == "right" else 1 - e)
-            cx = vw / 2 + (PW - vw) * s; cy = PH / 2
-        else:
-            vw = PW * 0.86; vh = vw * H / W; s = (e if mv == "down" else 1 - e)
-            cx = PW / 2; cy = vh / 2 + (PH - vh) * s
-        vh = vw * H / W
-        x0, y0 = cx - vw / 2, cy - vh / 2
+        (ax, ay, aw), (bx, by, bw) = path
+        wf = aw + (bw - aw) * e
+        cx = min(max(ax + (bx - ax) * e, wf / 2), 1 - wf / 2)
+        cy = min(max(ay + (by - ay) * e, wf / 2), 1 - wf / 2)
+        vw = PW * wf; vh = vw * H / W
+        x0, y0 = cx * PW - vw / 2, cy * PH - vh / 2
         sx = vw / W
         return plate.transform((W, H), Image.AFFINE, (sx, 0, x0, 0, sx, y0), resample=Image.BILINEAR)
 
     review = out / "review"; review.mkdir(exist_ok=True)
     review_at = {int((s0 + min(4, (s1 - s0) / 2)) * FPS): i for i, (s0, s1, _) in enumerate(timeline)}
-    G.update(dict(W=W, H=H, vertical=vertical, timeline=timeline, plates=plates, moves=moves, XF=XF, LEAD=LEAD,
+    G.update(dict(W=W, H=H, vertical=vertical, timeline=timeline, shots=shots, shot_starts=[x["t0"] for x in shots],
+                  cards=cards, scene_t0=scene_t0, hook=hook, accent=accent,
                   nframes=nframes, cap_events=cap_events, cap_starts=[c[0] for c in cap_events],
                   credit_font=credit_font, cam=cam, review=review, review_at=review_at))
     import multiprocessing as mp
@@ -695,6 +864,16 @@ def main():
     print(f"done: {total:.1f}s video", flush=True)
 
 
+def cam_path(mv, detail=(0.5, 0.38)):
+    """Camera path over a plate: ((cx, cy, width) at start, at end), all as fractions of the plate."""
+    fx, fy = detail
+    return {"in": ((.5, .5, .98), (.5, .5, .85)), "out": ((.5, .5, .85), (.5, .5, .98)),
+            "right": ((.43, .5, .86), (.57, .5, .86)), "left": ((.57, .5, .86), (.43, .5, .86)),
+            "down": ((.5, .43, .86), (.5, .57, .86)), "up": ((.5, .57, .86), (.5, .43, .86)),
+            "detail": ((fx, fy, .6), (fx, fy, .53)), "detail_out": ((fx, fy, .54), (fx, fy, .64)),
+            "static": ((.5, .5, .95), (.5, .5, .93))}.get(mv, ((.5, .5, .98), (.5, .5, .85)))
+
+
 G = {}
 _CAP = {}
 _VIG = {}
@@ -702,36 +881,43 @@ _VIG = {}
 
 def make_frame(fi):
     import bisect
-    W, H, timeline, plates, moves, XF, LEAD = (G[k] for k in ("W", "H", "timeline", "plates", "moves", "XF", "LEAD"))
-    nframes, cam = G["nframes"], G["cam"]
+    W, H, nframes, cam = G["W"], G["H"], G["nframes"], G["cam"]
+    S = G["shots"]
     tt = fi / FPS
-    si = 0
-    for k, (s0, s1, _) in enumerate(timeline):
-        if tt >= s0 - (LEAD if k == 0 else 0):
-            si = k
-    s0, s1, _ = timeline[si]
-    s0 = 0 if si == 0 else s0
-    s1x = max(s1, s0 + 0.1)
-    span0 = s0 - (XF if si else 0); span1 = s1x + XF
-    p = min(1, max(0, (tt - span0) / (span1 - span0)))
-    plate, rec = plates[si]
-    frame = cam(plate, moves[si], p)
-    if si + 1 < len(timeline) and tt > s1x - XF:
-        nxt_plate, nrec = plates[si + 1]
-        ns0 = timeline[si + 1][0]; nspan1 = max(timeline[si + 1][1], ns0 + 0.1) + XF
-        q = min(1, max(0, (tt - (ns0 - XF)) / (nspan1 - (ns0 - XF))))
-        nf = cam(nxt_plate, moves[si + 1], q)
-        alpha = min(1, max(0, (tt - (s1x - XF)) / XF))
-        frame = Image.blend(frame, nf, alpha)
+    k = max(0, bisect.bisect_right(G["shot_starts"], tt) - 1)
+    sh = S[k]
+
+    def view(s_, t):
+        a0 = s_["t0"] - s_["xf_in"]; a1 = s_["t1"] + s_["xf_out"]
+        return cam(s_["plate"], s_["path"], min(1, max(0, (t - a0) / max(1e-3, a1 - a0))))
+
+    frame = view(sh, tt)
+    rec, alpha = sh["rec"], 0.0
+    if k + 1 < len(S) and tt > sh["t1"] - sh["xf_out"]:
+        alpha = min(1, max(0, (tt - (sh["t1"] - sh["xf_out"])) / sh["xf_out"]))
+        frame = Image.blend(frame, view(S[k + 1], tt), alpha)
         if alpha > 0.5:
-            rec = nrec
-    k = 1.0
-    if fi < FPS * 0.8:
-        k = fi / (FPS * 0.8)
+            rec = S[k + 1]["rec"]
+    if S[k + 1]["scene"] == sh["scene"] if k + 1 < len(S) else False:
+        alpha = 0.0  # text of a card stays up while its own shots change
+    ci = sh["scene"]
+    if ci in G["cards"]:
+        lt = tt - G["scene_t0"][ci]
+        for n_, (rgb, am) in enumerate(G["cards"][ci]):
+            a_in = min(1, max(0, (lt - 0.15 - 0.3 * n_) / 0.7)); a_in = a_in * a_in * (3 - 2 * a_in)
+            a = a_in * (1 - alpha)
+            if a <= 0.004:
+                continue
+            mask = am if a >= 0.996 else am.point(lambda v, a=a: int(v * a))
+            frame.paste(rgb, (0, int((1 - a_in) * H * 0.02)), mask)
+    k_ = 1.0
+    fade_in = 0 if G["vertical"] else 0.4
+    if fade_in and fi < FPS * fade_in:
+        k_ = fi / (FPS * fade_in)
     if fi > nframes - FPS * 1.5:
-        k = min(k, max(0, (nframes - fi) / (FPS * 1.5)))
-    if k < 1:
-        frame = Image.blend(Image.new("RGB", frame.size), frame, k)
+        k_ = min(k_, max(0, (nframes - fi) / (FPS * 1.5)))
+    if k_ < 1:
+        frame = Image.blend(Image.new("RGB", frame.size), frame, k_)
     if "v" not in _VIG:
         yy, xx = np.mgrid[0:H, 0:W]
         r = ((xx - W / 2) / (W / 2)) ** 2 + ((yy - H / 2) / (H / 2)) ** 2
@@ -745,14 +931,21 @@ def make_frame(fi):
         tw = d.textlength(ctext, font=G["credit_font"])
         d.text((W - tw - 18, 14), ctext, font=G["credit_font"], fill=(235, 235, 235), stroke_width=2,
                stroke_fill=(0, 0, 0))
+    if G["hook"] and tt < 2.6:
+        a = 1.0 if tt < 2.2 else max(0, (2.6 - tt) / 0.4)
+        rgb, am = G["hook"]
+        frame.paste(rgb, (0, 0), am if a >= 0.996 else am.point(lambda v, a=a: int(v * a)))
     ce = G["cap_events"]
     ci = bisect.bisect_right(G["cap_starts"], tt) - 1
     if 0 <= ci < len(ce) and ce[ci][0] <= tt <= ce[ci][1]:
-        txt = ce[ci][2]
-        if txt not in _CAP:
-            _CAP.clear(); _CAP[txt] = caption_image(txt, W, H, G["vertical"])
-        cim = _CAP[txt]
-        yb = int(H * (0.86 if not G["vertical"] else 0.70)) - cim.height // 2
+        c0, c1, words, wst = ce[ci]
+        act = max(0, bisect.bisect_right(wst, tt) - 1)
+        key = (ci, act if G["vertical"] else -1)
+        if key not in _CAP:
+            _CAP.clear()
+            _CAP[key] = caption_image(words, act, W, H, G["vertical"], G["accent"] if G["vertical"] else None)
+        cim = _CAP[key]
+        yb = int(H * (0.86 if not G["vertical"] else 0.68)) - cim.height // 2
         frame.paste(cim, (0, yb), cim)
     if fi in G["review_at"]:
         frame.save(G["review"] / f"scene-{G['review_at'][fi]:02}.jpg", quality=80)
@@ -771,41 +964,66 @@ def _cover(src, w, h, focus):
     return im.crop((x, y, x + w, y + h))
 
 
+def grade(im):
+    """Thumbnail grade: black-and-white archive pictures get a warm duotone, everything gets more contrast."""
+    arr = np.asarray(im.convert("RGB"), np.float32)
+    if (arr.max(2) - arr.min(2)).mean() < 18:
+        g = (arr.mean(2, keepdims=True) / 255) ** 0.9
+        lo, hi = np.array([20, 24, 32], np.float32), np.array([255, 234, 200], np.float32)
+        arr = lo + (hi - lo) * g
+    arr = (arr - 128) * 1.2 + 134
+    return Image.fromarray(arr.clip(0, 255).astype(np.uint8))
+
+
 def thumb(ep, plates, scenes, path, vertical):
     TW, TH = (1080, 1920) if vertical else (1280, 720)
-    if THUMB_SRC.get("path"):
-        # picture fills the right side (landscape) or bottom (vertical); text sits on dark ground
-        src = Image.open(THUMB_SRC["path"]).convert("RGB")
-        im = Image.new("RGB", (TW, TH), (18, 16, 14))
-        if vertical:
-            ph = int(TH * 0.62); pic = _cover(src, TW, ph, THUMB_SRC["focus"]); im.paste(pic, (0, TH - ph))
+    accent = tuple(ep.get("accent", [255, 196, 64]))
+    ground = np.array([16, 14, 12], np.float32)
+    if vertical:
+        if THUMB_SRC.get("path"):
+            src = Image.open(THUMB_SRC["path"]).convert("RGB")
+            im = Image.new("RGB", (TW, TH), tuple(int(x) for x in ground))
+            ph = int(TH * 0.62); im.paste(grade(_cover(src, TW, ph, THUMB_SRC["focus"])), (0, TH - ph))
         else:
-            pw = int(TW * 0.5); pic = _cover(src, pw, TH, THUMB_SRC["focus"])
-            fade = np.linspace(0, 1, 140)[None, :, None].repeat(TH, 0)
-            arr = np.array(pic, np.float32); arr[:, :140] = arr[:, :140] * fade + np.array([18, 16, 14]) * (1 - fade)
-            im.paste(Image.fromarray(arr.astype(np.uint8)), (TW - pw, 0))
+            idx = next((i for i, s in enumerate(scenes) if s.get("thumb")), 0)
+            im = grade(_cover(plates[idx][0], TW, TH, (0.5, 0.4)))
     else:
-        idx = next((i for i, s in enumerate(scenes) if s.get("thumb")), 0)
-        plate = plates[idx][0]
-        im = _cover(plate, TW, TH, (0.5, 0.4)).convert("RGB")
-    # contrast + darken text side
-    arr = np.array(im, np.float32)
-    arr = (arr - 128) * 1.15 + 128
-    grad = np.linspace(0.55, 1.0, TW)[None, :, None] if not vertical else np.linspace(1, 0.6, TH)[:, None, None]
-    arr *= grad
-    im = Image.fromarray(arr.clip(0, 255).astype(np.uint8))
+        # picture fills the right ~68 %, a dark ground fades in from the left under the text
+        if THUMB_SRC.get("path"):
+            src = Image.open(THUMB_SRC["path"]).convert("RGB")
+            fx, fy = THUMB_SRC["focus"]
+        else:
+            idx = next((i for i, s in enumerate(scenes) if s.get("thumb")), 0)
+            src, (fx, fy) = plates[idx][0], (0.5, 0.4)
+        pw = int(TW * 0.64)
+        pic = np.asarray(grade(_cover(src, pw, TH, (fx, fy))), np.float32)
+        arr = np.tile(ground, (TH, TW, 1))
+        arr[:, TW - pw:] = pic
+        x = np.arange(TW, dtype=np.float32)
+        m = np.clip((x - TW * 0.36) / (TW * 0.2), 0, 1)[None, :, None]  # 0 = ground, 1 = picture
+        arr = ground + (arr - ground) * m
+        im = Image.fromarray(arr.clip(0, 255).astype(np.uint8))
     d = ImageDraw.Draw(im)
     text = ep.get("thumb_text", ep["title"]).upper()
-    f = display_font(int(TH * (0.2 if not vertical else 0.09)))
-    tw = TW * (0.9 if vertical else (0.5 if THUMB_SRC.get("path") else 0.62))
+    f = display_font(int(TH * (0.25 if not vertical else 0.09)))
+    tw = TW * (0.9 if vertical else 0.47)
     lines = wrap(text, f, tw, d)
-    while len(lines) > 3 and f.size > 40:
-        f = display_font(int(f.size * 0.88)); lines = wrap(text, f, tw, d)
-    y = TH * 0.08
-    accent = ep.get("accent", [255, 196, 64])
+    while (len(lines) > 3 or max(d.textlength(l, font=f) for l in lines) > tw * 1.08) and f.size > 40:
+        f = display_font(int(f.size * 0.92)); lines = wrap(text, f, tw, d)
+    x0 = TW * 0.05
+    y = TH * 0.5 - len(lines) * f.size * 0.95 / 2 if not vertical else TH * 0.08
+    kick = ep.get("thumb_kicker")
+    if kick:
+        kf = font(int(TH * (0.06 if not vertical else 0.03)), "ExtraBold")
+        kw = d.textlength(kick.upper(), font=kf)
+        ky = y - kf.size * 1.9
+        d.rectangle((x0 - 10, ky - 8, x0 + kw + 14, ky + kf.size * 1.25), fill=accent)
+        d.text((x0 + 2, ky), kick.upper(), font=kf, fill=(16, 14, 12))
+    if not vertical:
+        d.rectangle((x0 - 26, y + f.size * 0.08, x0 - 16, y + len(lines) * f.size * 0.95 - f.size * 0.12), fill=accent)
     for k, ln in enumerate(lines):
-        fill = tuple(accent) if k == len(lines) - 1 else (255, 255, 255)
-        d.text((TW * 0.05, y), ln, font=f, fill=fill, stroke_width=6, stroke_fill=(0, 0, 0))
+        fill = accent if k == len(lines) - 1 else (255, 255, 255)
+        d.text((x0, y), ln, font=f, fill=fill, stroke_width=7, stroke_fill=(0, 0, 0))
         y += f.size * 0.95
     im.save(path)
 
