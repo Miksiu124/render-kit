@@ -102,17 +102,17 @@ def _fetch_commons(title, dest, offline=False):
         return {"file": title, "licence": "offline-placeholder", "artist": "-", "url": ""}
     r = _get("https://commons.wikimedia.org/w/api.php", params={
         "action": "query", "format": "json", "titles": title, "prop": "imageinfo",
-        "iiprop": "url|extmetadata|size", "iiurlwidth": 1920})
+        "iiprop": "url|extmetadata|size", "iiurlwidth": 1920, "redirects": 1})
     page = next(iter(r.json()["query"]["pages"].values()))
     if "imageinfo" not in page:
-        raise SystemExit(f"Commons file not found: {title}")
+        raise RuntimeError(f"Commons file not found: {title}")
     ii = page["imageinfo"][0]
     meta = ii.get("extmetadata", {})
     lic = strip_html(meta.get("LicenseShortName", {}).get("value", ""))
     artist = strip_html(meta.get("Artist", {}).get("value", "")) or "unknown"
     artist = re.sub(r"^(.{4,}?)\1+$", r"\1", artist.strip())  # Commons sometimes repeats the name ("XX")
     if not OK_LICENCE.search(lic) or BAD_LICENCE.search(lic):
-        raise SystemExit(f"Refusing {title}: licence '{lic}' is not public domain / CC0 / CC BY(-SA)")
+        raise RuntimeError(f"Refusing {title}: licence '{lic}' is not public domain / CC0 / CC BY(-SA)")
     url = ii.get("thumburl") or ii["url"]
     if ii.get("width", 0) <= 1920:
         # Small original: originals and odd thumbnail widths get rate-limited (429), so ask for the
@@ -121,7 +121,7 @@ def _fetch_commons(title, dest, offline=False):
         if steps:
             r2 = _get("https://commons.wikimedia.org/w/api.php", params={
                 "action": "query", "format": "json", "titles": title, "prop": "imageinfo", "iiprop": "url",
-                "iiurlwidth": steps[0]})
+                "iiurlwidth": steps[0], "redirects": 1})
             url = next(iter(r2.json()["query"]["pages"].values()))["imageinfo"][0].get("thumburl", url)
     import time
     for attempt in range(7):
