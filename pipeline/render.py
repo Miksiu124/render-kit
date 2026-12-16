@@ -207,6 +207,13 @@ def card_plate(card, W, H, margin=1.18):
     return img
 
 
+def ai_credit(ep, sc):
+    """On-screen and description label for a generated illustration."""
+    lab = sc.get("ai_label") or ep.get("ai_label") or (
+        "Ilustracja AI (Gemini), poglądowa" if ep.get("lang", "pl") == "pl" else "AI illustration (Gemini), not a period image")
+    return {"file": "", "licence": "", "artist": lab, "url": "", "ai": True}
+
+
 def card_layers(card, W, H, bg=None, margin=1.18):
     """Text card split in two: a background plate the camera moves over (a blurred, darkened picture from a
     neighbouring scene, or the plain paper card) and screen-space text layers that animate in on their own.
@@ -621,6 +628,13 @@ def main():
                 dest, rec = epdir / name[6:], sc.get("credit")
                 if rec and rec not in credits:
                     credits.append(rec)
+            elif name.startswith("ai:"):  # generated illustration in the episode folder: always labelled
+                dest, rec = epdir / name[3:], ai_credit(ep, sc)
+                if not dest.exists():
+                    print(f"WARNING: missing {name}; skipping this picture", flush=True)
+                    continue
+                if rec not in credits:
+                    credits.append(rec)
             else:
                 continue
             first = first or dest
@@ -644,6 +658,10 @@ def main():
             kinds.append("card"); shots = []
         shots_of.append(shots); srcs.append(first)
         print(f"image {i + 1}/{len(scenes)} ready", flush=True)
+    ti = ep.get("thumb_image", "")
+    for pre in ("ai:", "local:"):
+        if ti.startswith(pre) and (epdir / ti[len(pre):]).exists():
+            THUMB_SRC.update(path=epdir / ti[len(pre):], focus=ep.get("thumb_focus", (0.5, 0.4)))
     cards = {}
     for i, sc in enumerate(scenes):
         if kinds[i] != "card":
@@ -651,7 +669,9 @@ def main():
         bg = None
         card = sc.get("card", {"title": ""})
         if ep.get("card_bg", "image") == "image" and card.get("bg", True) is not False:
-            if isinstance(card.get("bg"), str) and card["bg"].startswith("File:"):
+            if isinstance(card.get("bg"), str) and card["bg"].startswith("ai:") and (epdir / card["bg"][3:]).exists():
+                bg = epdir / card["bg"][3:]
+            elif isinstance(card.get("bg"), str) and card["bg"].startswith("File:"):
                 got = commons(card["bg"]); bg = got[0] if got else None
             else:
                 near = sorted((j for j in range(len(scenes)) if srcs[j]), key=lambda j: (abs(j - i), j < i))
@@ -853,10 +873,14 @@ def main():
         desc.append("")
     if credits:
         desc.append("Ilustracje:" if ep.get("lang") == "pl" else "Images:")
-        desc += [f"- {c['artist']}, {c['licence']}, {c.get('url', '')}" for c in credits]
+        desc += [f"- {c['artist']}" + (f", {c['licence']}, {c.get('url', '')}" if c.get("licence") else "") for c in credits]
         desc.append("")
     desc.append(ep.get("disclosure", "Narracja: głos syntetyczny (AI). Scenariusz napisany na podstawie źródeł powyżej."
                        if ep.get("lang") == "pl" else "Narration: synthetic (AI) voice. Script written from the sources above."))
+    if any(c.get("ai") for c in credits) or ep.get("thumb_image", "").startswith("ai:"):
+        desc.append("Część ilustracji (oznaczonych w filmie) wygenerowano z pomocą AI (Google Gemini); mają charakter poglądowy, to nie są zdjęcia z epoki."
+                    if ep.get("lang") == "pl" else
+                    "Some illustrations (labelled on screen) were generated with AI (Google Gemini); they are artistic reconstructions, not period photographs.")
     (out / "description.txt").write_text("\n".join(desc), encoding="utf-8")
     (out / "credits.json").write_text(json.dumps(credits, ensure_ascii=False, indent=1), encoding="utf-8")
     meta = {"title": ep["title"], "tags": ep.get("tags", []), "duration": round(total, 1), "format": ep.get("format", "long")}
