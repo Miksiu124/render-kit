@@ -25,3 +25,8 @@ Lines are voiced in the render job (no shards), checked with speech-to-text and 
   colour, no fade from black. Soft whoosh under scene changes (`"sfx": false` to turn off).
 - Thumbnail: picture fills the right two thirds, black-and-white pictures get a warm duotone, optional
   `"thumb_kicker"` (e.g. a year) in an accent box.
+
+## Generated illustrations
+`"image": "ai:art/<file>.jpg"` (or inside `"images"`, or a card's `"bg"`) uses a picture from the episode folder and labels
+it on screen as an AI illustration (`"ai_label"` overrides the text). The description then gets a line saying which
+pictures are generated. `"thumb_image": "ai:art/<file>.jpg"` uses one for the thumbnail.
