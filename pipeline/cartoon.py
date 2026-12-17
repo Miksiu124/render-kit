@@ -421,7 +421,12 @@ def draw_background(bg, boil, opts):
         pen.poly([(620, 420), (960, 420), (960, 760), (620, 760)], fill=(40, 50, 90) if opts.get("night") else (170, 220, 250), width=7)
         pen.poly([(790, 420), (790, 760)], width=6, closed=False)
         pen.poly([(120, 430), (360, 450), (350, 760), (110, 740)], fill=(230, 100, 90), width=6)
-        pen.d.text((235 * SS, 600 * SS), opts.get("poster", "★"), font=bang(110 * SS), fill=INK, anchor="mm")
+        if opts.get("poster"):
+            pen.d.text((235 * SS, 600 * SS), opts["poster"], font=bang(110 * SS), fill=INK, anchor="mm")
+        else:  # drawn star (the display font has no star glyph)
+            star = [(235 + (70 if k % 2 == 0 else 30) * math.sin(k * math.pi / 5),
+                     595 - (70 if k % 2 == 0 else 30) * math.cos(k * math.pi / 5)) for k in range(10)]
+            pen.poly(star, fill=(255, 220, 90), width=6)
         pen.poly([(560, 1220), (1100, 1220), (1100, FLOOR - 40), (560, FLOOR - 40)], fill=(120, 90, 160), width=7)
         pen.blob(680, 1200, 90, 40, (250, 250, 250), width=6)
     elif bg == "classroom":
