@@ -420,7 +420,7 @@ def draw_background(bg, boil, opts):
     elif bg == "room":
         pen.poly([(620, 420), (960, 420), (960, 760), (620, 760)], fill=(40, 50, 90) if opts.get("night") else (170, 220, 250), width=7)
         pen.poly([(790, 420), (790, 760)], width=6, closed=False)
-        pen.poly([(120, 430), (360, 450), (350, 760), (110, 740)], fill=(230, 100, 90), width=6)
+        pen.poly([(120, 430), (360, 450), (350, 760), (110, 740)], fill=(90, 150, 220), width=6)
         if opts.get("poster"):
             pen.d.text((235 * SS, 600 * SS), opts["poster"], font=bang(110 * SS), fill=INK, anchor="mm")
         else:  # drawn star (the display font has no star glyph)
