@@ -299,6 +299,7 @@ class Voice:
             from faster_whisper import WhisperModel
             self.asr = WhisperModel("small", device="cpu", compute_type="int8")
         from scipy.signal import resample_poly
+        text = re.sub(r"\[[^\]]*\]", " ", text)  # audio tags ([shouts], [laughs]) are not spoken words
         segs, _ = self.asr.transcribe(resample_poly(wav, 2, 3).astype(np.float32), language=self.lang, beam_size=1, vad_filter=False)
         hyp = norm_words(" ".join(s.text for s in segs))
         ref = norm_words(text)
@@ -589,6 +590,9 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     work = out / "_work"; (work / "img").mkdir(parents=True, exist_ok=True); (work / "tts").mkdir(exist_ok=True)
     ep = json.loads((epdir / "episode.json").read_text(encoding="utf-8"))
+    if ep.get("kind") == "cartoon":  # drawn cartoon Shorts: see cartoon.py
+        from cartoon import render_cartoon
+        return render_cartoon(ep, epdir, out, fake=a.fake_tts)
     scenes = ep["scenes"][: a.max_scenes] if a.max_scenes else ep["scenes"]
     vertical = ep.get("format") == "short"
     W, H = (1080, 1920) if vertical else (1920, 1080)

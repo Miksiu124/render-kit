@@ -30,3 +30,28 @@ Lines are voiced in the render job (no shards), checked with speech-to-text and 
 `"image": "ai:art/<file>.jpg"` (or inside `"images"`, or a card's `"bg"`) uses a picture from the episode folder and labels
 it on screen as an AI illustration (`"ai_label"` overrides the text). The description then gets a line saying which
 pictures are generated. `"thumb_image": "ai:art/<file>.jpg"` uses one for the thumbnail.
+
+## Cartoon Shorts (`"kind": "cartoon"`)
+`pipeline/cartoon.py` draws crude, hand-drawn-looking 9:16 sketches in code: big-headed doodle characters with boiling ink
+outlines, mouths driven by the voice, speech bubbles that fill word by word, punch-in zooms, impact text and synthesized
+sound effects (no samples). Each character has its own voice (same options as `voice` above; ElevenLabs `eleven_v3` audio
+tags like `[shouts]` are allowed in `say` and are left out of the speech-to-text check).
+
+```json
+{"kind": "cartoon", "format": "short", "lang": "pl", "title": "...", "header": "text on top all video", "description": "...",
+ "cast": {"a": {"look": {"head": "bean|round|potato|egg|long|square", "hair": "short|spiky|bun|pony|long|perm|bald3|cap|scarf",
+                         "skin": "#f4cfa6", "hair_color": "#4a3020", "shirt": "#3f7fe0", "pants": "#2e3a55", "mustache": true,
+                         "glasses": true, "apron": true, "dress": true, "stubble": true, "tie": "#c33", "width": 1.2, "size": 0.9},
+                "voice": {"provider": "elevenlabs", "voice_id": "...", "model": "eleven_v3", "stability": 0.5}}},
+ "beats": [
+   {"card": "5 minutes later", "dur": 1.4, "color": "#e8a23a", "sfx": "whoosh"},
+   {"bg": "kitchen|room|classroom|office|shop|street|bus|urzad|stairs|park|night|plain", "sign": "TEXT", "board": ["chalk", "lines"],
+    "chars": [{"id": "a", "x": 0.3, "mood": "neutral", "pose": "idle", "item": "phone", "face": "right"}],
+    "lines": [{"who": "a", "text": "On screen", "say": "[shouts] Spoken", "mood": "angry", "pose": "point",
+               "zoom": 1.5, "shout": true, "shake": true, "jump": true, "tremble": true, "boom": "IMPACT", "boom_at": "end",
+               "sfx": "boing", "sfx_at": "end", "pause": 0.3, "react": {"b": "shock"}}]}]}
+```
+Moods: neutral, happy, angry, shock, smug, sad, worried, tired, deadinside, sideeye, crazy. Poses: idle, point, up, hips,
+shrug, facepalm, phone, wave, think, hold, cross, fists. Items: phone, cup, paper, remote, spoon. Sounds: boom, pop, boing,
+ding, slap, scratch, crickets, fail, tada, whoosh, tick, drill. Fonts: Bangers and Patrick Hand (SIL OFL).
+Test without credits: `python pipeline/render.py EPISODE_DIR OUT --fake-tts`.
