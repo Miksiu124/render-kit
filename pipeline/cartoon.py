@@ -16,13 +16,16 @@ import subprocess
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 from render import FPS, SR, Voice, fmt_srt, whoosh
 
 HERE = Path(__file__).resolve().parent
 FONTS = HERE / "fonts"
 W, H = 1080, 1920
+Y0 = 0                 # first visible row (a wide frame crops the top of the stage)
+OUT = (1080, 1920)     # encoded frame size
+TXT = 1.0              # text size factor (bigger on the wide stage, which is shown smaller)
 SS = 2                 # supersampling for drawn parts
 BOIL = 3               # outline variants cycled for the hand-drawn shimmer
 BOIL_FPS = 8
@@ -64,12 +67,13 @@ def seed_of(*parts):
 class Pen:
     """Draws on a supersampled canvas with slightly shaky ink. `rng` decides the shake of this boil frame."""
 
-    def __init__(self, img, rng, k=SS):
+    def __init__(self, img, rng, k=SS, ox=0, oy=0):
         self.d = ImageDraw.Draw(img)
-        self.rng, self.k = rng, k
+        self.rng, self.k, self.ox, self.oy = rng, k, ox, oy
 
     def P(self, pts, amp=1.6):
-        return [((x + self.rng.normal(0, amp)) * self.k, (y + self.rng.normal(0, amp)) * self.k) for x, y in pts]
+        return [((x - self.ox + self.rng.normal(0, amp)) * self.k, (y - self.oy + self.rng.normal(0, amp)) * self.k)
+                for x, y in pts]
 
     def blob(self, cx, cy, rx, ry, fill, width=6, lumps=(), n=48, amp=1.4, rot=0.0, outline=True):
         pts = []
@@ -106,7 +110,7 @@ class Pen:
 
     def dot(self, x, y, r, fill=INK):
         k = self.k
-        x += self.rng.normal(0, 0.6); y += self.rng.normal(0, 0.6)
+        x += self.rng.normal(0, 0.6) - self.ox; y += self.rng.normal(0, 0.6) - self.oy
         self.d.ellipse(((x - r) * k, (y - r) * k, (x + r) * k, (y + r) * k), fill=fill)
 
     def curve(self, x0, y0, x1, y1, bend, width=6, color=INK):
@@ -392,12 +396,81 @@ def draw_character(look, mood, mouth, pose, face, boil, blink=False):
 # ---------------------------------------------------------------- backgrounds
 WALLS = {"kitchen": (247, 226, 170), "room": (196, 214, 236), "classroom": (226, 236, 214), "office": (222, 222, 230),
          "shop": (245, 236, 220), "street": (150, 205, 240), "bus": (226, 222, 200), "urzad": (228, 220, 200),
-         "plain": (243, 239, 230), "night": (40, 44, 70), "stairs": (210, 196, 176), "park": (160, 215, 245)}
+         "plain": (243, 239, 230), "night": (40, 44, 70), "bathroom": (200, 228, 236), "stairs": (210, 196, 176), "park": (160, 215, 245)}
 FLOORS = {"kitchen": (200, 160, 120), "street": (150, 150, 155), "park": (120, 190, 100), "night": (30, 30, 45),
           "bus": (120, 120, 125), "stairs": (170, 150, 130), "urzad": (180, 170, 150)}
 
 
+def set_format(fmt):
+    """"short": 1080x1920 portrait. "long": a 3072-wide stage, cropped to 16:9 below row Y0 and encoded at 1920x1080."""
+    global W, Y0, OUT, TXT
+    if fmt == "long":
+        W, Y0, OUT, TXT = 3072, H - 3072 * 9 // 16, (1920, 1080), 1.25
+    else:
+        W, Y0, OUT, TXT = 1080, 0, (1080, 1920), 1.0
+
+
 def draw_background(bg, boil, opts):
+    """Room at W x H. A wide stage keeps the portrait room in the middle and extends it with its mirror image
+    (drawn without any text) on both sides, so the seams continue the same lines."""
+    global W
+    if W == 1080:
+        return _room(bg, boil, opts)
+    wide = W
+    try:
+        W = 1080
+        mid = _room(bg, boil, dict(opts, _noprops=True))
+        side = _room(bg, boil, dict(opts, _notext=True, _noprops=True))
+    finally:
+        W = wide
+    img = Image.new("RGB", (W, H))
+    ox = (W - 1080) // 2
+    m = ImageOps.mirror(side)
+    img.paste(m.crop((1080 - ox, 0, 1080, H)), (0, 0))
+    img.paste(m.crop((0, 0, W - ox - 1080, H)), (ox + 1080, 0))
+    img.paste(mid, (ox, 0))
+    # props on the whole stage (room coordinates, shifted to the middle); a tree goes to the right edge
+    lay = Image.new("RGBA", (W * SS, H * SS), (0, 0, 0, 0))
+    props(Pen(lay, np.random.default_rng(seed_of("props", bg, boil)), ox=-ox), bg, dict({"tree_x": W - ox - 230}, **opts))
+    lay = lay.resize((W, H), Image.LANCZOS)
+    img.paste(lay, (0, 0), lay)
+    return img
+
+
+def props(pen, bg, opts):
+    """Optional props drawn last (so the room's own strokes keep the same shake on every variant)."""
+    if bg == "bathroom" and not opts.get("_notext"):
+        pen.poly([(130, 1250), (950, 1250), (900, 1560), (180, 1560)], fill=(250, 250, 252), width=8)
+        pen.poly([(160, 1290), (920, 1290)], width=5, closed=False, color=(90, 160, 220))
+        if opts.get("fish", True):
+            pen.blob(560, 1255, 120, 52, (150, 160, 120), width=6, rot=-0.12)
+            pen.poly([(670, 1240), (750, 1190), (745, 1300)], fill=(150, 160, 120), width=6)
+            pen.dot(480, 1238, 9)
+            pen.curve(445, 1268, 470, 1272, 6, width=4)
+    if opts.get("tree") and not opts.get("_notext"):
+        x, base = opts.get("tree_x", 1010), FLOOR - 60
+        pen.poly([(x - 12, base), (x - 12, base - 70), (x + 12, base - 70), (x + 12, base)], fill=(120, 80, 50), width=5)
+        for k, (w, h) in enumerate([(170, 190), (135, 170), (95, 150)]):
+            yb = base - 60 - k * 140
+            pen.poly([(x - w, yb), (x, yb - h - 60), (x + w, yb)], fill=(50, 140, 70), width=6)
+        lit = opts.get("lights", True)
+        for k in range(14):
+            lx = x + math.sin(k * 2.3) * (130 - k * 7)
+            ly = base - 90 - k * 30
+            pen.dot(lx, ly, 11, [(240, 60, 60), (250, 210, 60), (70, 140, 240)][k % 3] if lit else (110, 110, 110))
+        star = [(x + (40 if k % 2 == 0 else 17) * math.sin(k * math.pi / 5),
+                 base - 560 - (40 if k % 2 == 0 else 17) * math.cos(k * math.pi / 5)) for k in range(10)]
+        pen.poly(star, fill=(255, 220, 90), width=5)
+    if opts.get("table") and not opts.get("_notext"):
+        pen.poly([(40, 1330), (1040, 1330), (1060, 1420), (20, 1420)], fill=(252, 252, 248), width=7)
+        for k in range(5):
+            px = 140 + k * 200
+            pen.blob(px, 1360, 62, 20, (235, 235, 240), width=5)
+            pen.blob(px, 1356, 34, 10, [(200, 120, 60), (230, 200, 120), (150, 60, 60), (240, 240, 230), (120, 90, 60)][k], width=3)
+        pen.poly([(20, 1420), (1060, 1420), (1040, FLOOR - 40), (40, FLOOR - 40)], fill=(160, 110, 70), width=6)
+
+
+def _room(bg, boil, opts):
     """Room drawings at 1x size W x H (drawn at SS and reduced)."""
     rng = np.random.default_rng(seed_of("bg", bg, boil))
     img = Image.new("RGB", (W * SS, H * SS), hexc(opts.get("wall"), WALLS.get(bg, WALLS["plain"])))
@@ -405,7 +478,8 @@ def draw_background(bg, boil, opts):
     wall = hexc(opts.get("wall"), WALLS.get(bg, WALLS["plain"]))
     floor = hexc(opts.get("floor"), FLOORS.get(bg, tuple(max(0, c - 55) for c in wall)))
     pen.poly([(-20, FLOOR - 60), (W + 20, FLOOR - 70), (W + 20, H + 20), (-20, H + 20)], fill=floor, width=7)
-    sign = opts.get("sign")
+    notext = opts.get("_notext")
+    sign = None if notext else opts.get("sign")
     if bg == "kitchen":
         for y in range(380, FLOOR - 120, 90):
             pen.poly([(0, y), (W, y + 4)], width=2, closed=False, color=tuple(c - 25 for c in wall))
@@ -421,7 +495,7 @@ def draw_background(bg, boil, opts):
         pen.poly([(620, 420), (960, 420), (960, 760), (620, 760)], fill=(40, 50, 90) if opts.get("night") else (170, 220, 250), width=7)
         pen.poly([(790, 420), (790, 760)], width=6, closed=False)
         pen.poly([(120, 430), (360, 450), (350, 760), (110, 740)], fill=(90, 150, 220), width=6)
-        if opts.get("poster"):
+        if opts.get("poster") and not notext:
             pen.d.text((235 * SS, 600 * SS), opts["poster"], font=bang(110 * SS), fill=INK, anchor="mm")
         else:  # drawn star (the display font has no star glyph)
             star = [(235 + (70 if k % 2 == 0 else 30) * math.sin(k * math.pi / 5),
@@ -431,7 +505,7 @@ def draw_background(bg, boil, opts):
         pen.blob(680, 1200, 90, 40, (250, 250, 250), width=6)
     elif bg == "classroom":
         pen.poly([(80, 360), (1000, 360), (1000, 820), (80, 820)], fill=(40, 90, 60), width=9)
-        for k, t in enumerate(opts.get("board", ["2 + 2 = ?", "sprawdzian!!!"])):
+        for k, t in enumerate([] if notext else opts.get("board", ["2 + 2 = ?", "sprawdzian!!!"])):
             pen.d.text((150 * SS, (430 + k * 120) * SS), t, font=hand(90 * SS), fill=(240, 240, 240))
         pen.poly([(-20, 1300), (360, 1300), (360, FLOOR - 40), (-20, FLOOR - 40)], fill=(190, 140, 90), width=7)
     elif bg == "office":
@@ -467,12 +541,20 @@ def draw_background(bg, boil, opts):
     elif bg == "urzad":
         pen.poly([(40, 900), (1040, 900), (1040, FLOOR - 60), (40, FLOOR - 60)], fill=(170, 140, 110), width=8)
         pen.poly([(300, 1010), (780, 1010), (780, 1150), (300, 1150)], fill=(250, 250, 245), width=7)
-        pen.d.text((540 * SS, 1080 * SS), opts.get("sign", "OKIENKO 3"), font=bang(96 * SS), fill=INK, anchor="mm")
+        if not notext:
+            pen.d.text((540 * SS, 1080 * SS), opts.get("sign", "OKIENKO 3"), font=bang(96 * SS), fill=INK, anchor="mm")
         sign = None
         pen.poly([(820, 560), (1000, 560), (1000, 760), (820, 760)], fill=(250, 250, 250), width=6)
         pen.blob(910, 660, 70, 70, None, width=5)
         pen.poly([(910, 660), (910, 610)], width=5, closed=False)
         pen.poly([(910, 660), (950, 680)], width=5, closed=False)
+    elif bg == "bathroom":
+        for y in range(380, FLOOR - 100, 110):
+            pen.poly([(0, y), (W, y + 3)], width=2, closed=False, color=(160, 190, 200))
+        for x in range(60, W, 110):
+            pen.poly([(x, 380), (x + 3, FLOOR - 70)], width=2, closed=False, color=(160, 190, 200))
+        pen.poly([(700, 480), (940, 480), (940, 760), (700, 760)], fill=(210, 230, 245), width=7)
+        pen.blob(150, 700, 50, 30, (250, 250, 250), width=5)
     elif bg == "stairs":
         for k in range(7):
             y = 520 + k * 120
@@ -488,6 +570,8 @@ def draw_background(bg, boil, opts):
         for _ in range(30):
             pen.dot(rng.uniform(0, W), rng.uniform(0, FLOOR - 300), rng.uniform(2, 5), (250, 250, 220))
         pen.blob(820, 360, 80, 80, (250, 245, 200), width=5)
+    if not opts.get("_noprops"):
+        props(pen, bg, opts)
     if sign:  # on the wall below the speech-bubble band
         pen.poly([(300, 700), (780, 700), (780, 830), (300, 830)], fill=(250, 250, 245), width=7)
         pen.d.text((540 * SS, 765 * SS), sign, font=bang(90 * SS), fill=INK, anchor="mm")
@@ -510,11 +594,11 @@ def text_block(text, fnt, maxw, d):
 
 def bubble_layout(text, shout):
     d = ImageDraw.Draw(Image.new("RGB", (1, 1)))
-    size = 80 if shout else 78
+    size = int((80 if shout else 78) * TXT)
     while True:
         f = bang(size) if shout else hand(size)
         disp = text.upper() if shout else text
-        lines = text_block(disp, f, 660, d)
+        lines = text_block(disp, f, 660 * (1.0 if TXT == 1 else 1.6), d)
         if len(lines) <= 3 or size < 50:
             break
         size -= 6
@@ -524,14 +608,20 @@ def bubble_layout(text, shout):
 
 
 def draw_bubble(text, nwords, shout, tail_to, center, boil, narrator=False):
-    """Speech bubble (RGBA, full frame) with the first `nwords` words shown."""
+    """Speech bubble with the first `nwords` words shown: (RGBA image, (x, y) where to paste it on the frame)."""
     f, lines, lh, tw = bubble_layout(text, shout)
-    img = Image.new("RGBA", (W * SS, H * SS), (0, 0, 0, 0))
-    rng = np.random.default_rng(seed_of("bub", text, boil))
-    pen = Pen(img, rng)
     bw, bh = tw + 90, lh * len(lines) + 70
     cx, cy = center
     cx = min(max(cx, bw / 2 + 30), W - 150 - bw / 2 + 120)
+    x0, x1 = cx - bw * 0.78 - 12, cx + bw * 0.78 + 12
+    y0, y1 = cy - bh * 0.9 - 12, cy + bh * 0.9 + 12
+    if tail_to:
+        x0, x1 = min(x0, tail_to[0] - 24), max(x1, tail_to[0] + 24)
+        y1 = max(y1, tail_to[1] + 24)
+    x0, y0, x1, y1 = int(x0), int(y0), int(x1) + 1, int(y1) + 1
+    img = Image.new("RGBA", ((x1 - x0) * SS, (y1 - y0) * SS), (0, 0, 0, 0))
+    rng = np.random.default_rng(seed_of("bub", text, boil))
+    pen = Pen(img, rng, ox=x0, oy=y0)
     if narrator:
         pen.poly([(cx - bw / 2, cy - bh / 2), (cx + bw / 2, cy - bh / 2), (cx + bw / 2, cy + bh / 2), (cx - bw / 2, cy + bh / 2)],
                  fill=(255, 226, 90), width=7)
@@ -560,10 +650,10 @@ def draw_bubble(text, nwords, shout, tail_to, center, boil, narrator=False):
         x = cx - meas.textlength(ln, font=f) / 2
         for w in ln.split():
             if shown < nwords:
-                pen.d.text((x * SS, y * SS), w, font=big, fill=INK)
+                pen.d.text(((x - x0) * SS, (y - y0) * SS), w, font=big, fill=INK)
             x += meas.textlength(w + " ", font=f); shown += 1
         y += lh
-    return img.resize((W, H), Image.LANCZOS)
+    return img.resize((x1 - x0, y1 - y0), Image.LANCZOS), (x0, y0)
 
 
 def title_layer(text, accent):
@@ -576,7 +666,7 @@ def title_layer(text, accent):
         if len(lines) <= 2 or size < 56:
             break
         size -= 6
-    y = 105
+    y = 105 + Y0
     for k, ln in enumerate(lines):
         w = d.textlength(ln, font=f)
         d.text(((W - w) / 2, y), ln, font=f, fill=accent if k == len(lines) - 1 else (255, 255, 255), stroke_width=9,
@@ -604,15 +694,16 @@ def card_image(text, boil, color):
     img = Image.new("RGB", (W * SS, H * SS), color)
     pen = Pen(img, rng)
     d = ImageDraw.Draw(Image.new("RGB", (1, 1)))
-    f = bang(150)
+    fs = int(150 * (1.6 if W > 1080 else 1))
+    f = bang(fs)
     lines = text_block(text.upper(), f, W * 0.82, d)
-    y = H / 2 - len(lines) * 150 / 2
+    y = (Y0 + H) / 2 - len(lines) * fs / 2
     for ln in lines:
         w = d.textlength(ln, font=f)
         jx, jy = rng.normal(0, 3), rng.normal(0, 3)
-        pen.d.text((((W - w) / 2 + jx) * SS, (y + jy) * SS), ln, font=bang(150 * SS), fill=(255, 255, 255),
-                   stroke_width=12 * SS, stroke_fill=INK)
-        y += 150
+        pen.d.text((((W - w) / 2 + jx) * SS, (y + jy) * SS), ln, font=bang(fs * SS), fill=(255, 255, 255),
+                   stroke_width=int(fs / 12.5) * SS, stroke_fill=INK)
+        y += fs
     return img.resize((W, H), Image.LANCZOS)
 
 
@@ -719,11 +810,13 @@ def render_cartoon(ep, epdir, out, fake=False):
     work = out / "_work"; (work / "tts").mkdir(parents=True, exist_ok=True)
     review = out / "review"; review.mkdir(exist_ok=True)
     lang = ep.get("lang", "pl")
+    fmt = ep.get("format", "short")
+    set_format(fmt)
     cast = ep["cast"]
     voices = {cid: Voice({"voice": c.get("voice", {}), "lang": lang}, work / "tts", fake=fake) for cid, c in cast.items()}
     beats = ep["beats"]
     accent = hexc(ep.get("accent"), (255, 214, 60))
-    scale = ep.get("char_scale", 1.18)
+    scale = ep.get("char_scale", 1.0 if fmt == "long" else 1.18)
 
     # 1) timeline: voice every line, place sounds
     t = 0.0
@@ -811,7 +904,7 @@ def render_cartoon(ep, epdir, out, fake=False):
 
     def bg_img(bi, boil):
         b = beats[bi]
-        key = (json.dumps({k: b.get(k) for k in ("bg", "wall", "floor", "sign", "board", "poster", "night", "card", "color")}, ensure_ascii=False), boil)
+        key = (json.dumps({k: b.get(k) for k in ("bg", "wall", "floor", "sign", "board", "poster", "night", "card", "color", "tree", "tree_x", "lights", "table", "fish")}, ensure_ascii=False), boil)
         if key not in bg_cache:
             if b.get("card"):
                 bg_cache[key] = card_image(b["card"], boil, hexc(b.get("color"), (230, 80, 60)))
@@ -851,7 +944,7 @@ def render_cartoon(ep, epdir, out, fake=False):
 
     nframes = int(total * FPS)
     ff = subprocess.Popen([
-        "ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(FPS),
+        "ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{OUT[0]}x{OUT[1]}", "-r", str(FPS),
         "-i", "-", "-i", str(work / "mix.wav"), "-af", "loudnorm=I=-14:TP=-1.5:LRA=11", "-c:v", "libx264",
         "-preset", "fast", "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
         "-shortest", "-movflags", "+faststart", str(out / "video.mp4")], stdin=subprocess.PIPE)
@@ -942,15 +1035,16 @@ def render_cartoon(ep, epdir, out, fake=False):
                             hx_, hy_, top_ = head_point(c, speaking)
                             f_, lines_, lh_, tw_ = bubble_layout(txt, shout)
                             bh_ = lh_ * len(lines_) + 70
-                            cy_ = max(330 + bh_ * 0.68, top_ - 75 - bh_ * 0.68)  # clear of hair
+                            cy_ = max(max(330, Y0 + 70) + bh_ * 0.68, top_ - 75 - bh_ * 0.68)  # clear of hair
                             if zoom > 1.3:
-                                cy_ = 330 + bh_ * 0.68
+                                cy_ = max(330, Y0 + 70) + bh_ * 0.68
                             tail = (hx_, max(top_ + 50, cy_ + bh_ * 0.68 + 40))
                             if zoom > 1.3:
                                 tail = None
                             bx = hx_ * 0.6 + W / 2 * 0.4
                             bub_cache[key] = draw_bubble(txt, nw, shout, tail, (bx, cy_), boil)
-                    frame.paste(bub_cache[key], (0, 0), bub_cache[key])
+                    bim, bpos = bub_cache[key]
+                    frame.paste(bim, bpos, bim)
             # impact text
             for s, e, ln in lines_t:
                 if ln.get("boom"):
@@ -969,6 +1063,8 @@ def render_cartoon(ep, epdir, out, fake=False):
             if head not in title_cache:
                 title_cache[head] = title_layer(head, accent)
             frame.paste(title_cache[head], (0, 0), title_cache[head])
+        if (W, H) != OUT:
+            frame = frame.crop((0, Y0, W, H)).resize(OUT, Image.BILINEAR)
         if fi in review_at:
             frame.save(review / f"beat-{review_at[fi]:02}.jpg", quality=80)
         if fi == thumb_at:
@@ -977,7 +1073,18 @@ def render_cartoon(ep, epdir, out, fake=False):
     ff.stdin.close(); ff.wait()
     if ff.returncode:
         raise SystemExit("ffmpeg failed")
-    (thumb_frame or frame).save(out / "thumbnail.png")
+    thumb = thumb_frame or frame
+    if ep.get("thumb_text"):
+        thumb = thumb.copy()
+        d = ImageDraw.Draw(thumb)
+        size = int(thumb.width * 0.085)
+        lines = text_block(ep["thumb_text"].upper(), bang(size), thumb.width * 0.62, d)
+        y = int(thumb.height * 0.05)
+        for k, ln in enumerate(lines):
+            d.text((int(thumb.width * 0.04), y), ln, font=bang(size), fill=accent if k == len(lines) - 1 else (255, 255, 255),
+                   stroke_width=max(6, size // 11), stroke_fill=INK)
+            y += int(size * 1.0)
+    thumb.save(out / "thumbnail.png")
 
     # 5) description + meta
     desc = [ep.get("description", "").strip(), ""]
@@ -986,6 +1093,6 @@ def render_cartoon(ep, epdir, out, fake=False):
     if ep.get("hashtags"):
         desc += ["", " ".join(ep["hashtags"])]
     (out / "description.txt").write_text("\n".join(desc), encoding="utf-8")
-    meta = {"title": ep["title"], "tags": ep.get("tags", []), "duration": round(total, 1), "format": "short"}
+    meta = {"title": ep["title"], "tags": ep.get("tags", []), "duration": round(total, 1), "format": fmt}
     (out / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"done: {total:.1f}s cartoon", flush=True)
