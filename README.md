@@ -55,3 +55,6 @@ Moods: neutral, happy, angry, shock, smug, sad, worried, tired, deadinside, side
 shrug, facepalm, phone, wave, think, hold, cross, fists. Items: phone, cup, paper, remote, spoon. Sounds: boom, pop, boing,
 ding, slap, scratch, crickets, fail, tada, whoosh, tick, drill. Fonts: Bangers and Patrick Hand (SIL OFL).
 Test without credits: `python pipeline/render.py EPISODE_DIR OUT --fake-tts`.
+
+### Long cartoon episodes (16:9)
+`"format": "long"` renders the same cartoon on a wide 3072-px stage (portrait room in the middle, mirrored on the sides), cropped to 16:9 and encoded at 1920x1080. Characters default to `char_scale` 1.0, text is larger. Optional `thumb_text` writes a big title on the thumbnail. Beat props: `"tree": true` (`"lights": false` for dark bulbs, `tree_x`), `"table": true` (laid table), background `"bathroom"` (tub with a fish, `"fish": false` to hide it).
