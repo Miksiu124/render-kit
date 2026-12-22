@@ -58,3 +58,7 @@ Test without credits: `python pipeline/render.py EPISODE_DIR OUT --fake-tts`.
 
 ### Long cartoon episodes (16:9)
 `"format": "long"` renders the same cartoon on a wide 3072-px stage (portrait room in the middle, mirrored on the sides), cropped to 16:9 and encoded at 1920x1080. Characters default to `char_scale` 1.0, text is larger. Optional `thumb_text` writes a big title on the thumbnail. Beat props: `"tree": true` (`"lights": false` for dark bulbs, `tree_x`), `"table": true` (laid table), background `"bathroom"` (tub with a fish, `"fish": false` to hide it).
+
+## Voice only (`"voice_only": true`)
+Voices the narration lines without rendering any pictures, for videos drawn elsewhere. Results: `voice.flac` (lines back to
+back), `voice.json` (per line: text, start, length, words heard with times) and `qa.json`.

@@ -154,7 +154,7 @@ jobs:
           fi
           dest="pub/$ch/$n"; rm -rf "$dest"; mkdir -p "$dest"
           cp render.log "$dest/"
-          for f in thumbnail.png captions.srt description.txt meta.json credits.json qa.json sample.mp3; do
+          for f in thumbnail.png captions.srt description.txt meta.json credits.json qa.json sample.mp3 voice.flac voice.json; do
             [ -f "out/$f" ] && cp "out/$f" "$dest/"
           done
           [ -d out/review ] && cp -r out/review "$dest/"
