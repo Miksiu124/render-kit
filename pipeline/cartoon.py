@@ -487,7 +487,7 @@ def _room(bg, boil, opts):
         pen.poly([(780, 1000), (1010, 1000)], width=6, closed=False)
         pen.poly([(805, 760), (805, 900)], width=8, closed=False)
         pen.poly([(805, 1040), (805, 1140)], width=8, closed=False)
-        pen.poly([(90, 420), (420, 420), (420, 700), (90, 700)], fill=(170, 220, 250), width=7)
+        pen.poly([(90, 420), (420, 420), (420, 700), (90, 700)], fill=(40, 50, 90) if opts.get("night") else (170, 220, 250), width=7)
         pen.poly([(255, 420), (255, 700)], width=6, closed=False)
         pen.poly([(-20, 1180), (520, 1180), (520, FLOOR - 64), (-20, FLOOR - 64)], fill=(170, 110, 70), width=7)
         pen.blob(150, 1140, 70, 40, (90, 90, 100), width=6)
