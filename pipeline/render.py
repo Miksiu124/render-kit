@@ -580,6 +580,38 @@ def fmt_srt(t):
 
 
 # ---------------------------------------------------------------- main render
+def voice_only(ep, work, out, fake=False):
+    """Voice every narration line, no pictures. Writes voice.flac (lines back to back), voice.json (per line: text,
+    start and length in seconds, words heard with their times inside the line) and qa.json."""
+    from scipy.signal import resample_poly
+    voice = Voice(ep, work / "tts", fake)
+    asr = None
+    if not fake:
+        from faster_whisper import WhisperModel
+        asr = WhisperModel("small", device="cpu", compute_type="int8")
+    chunks, rows, pos = [], [], 0
+    for si, sc in enumerate(ep["scenes"]):
+        for line in sc.get("lines", []):
+            shown, spoken = line_parts(line)
+            wav = voice.say(spoken)
+            words = []
+            if asr:
+                segs, _ = asr.transcribe(resample_poly(wav, 2, 3).astype(np.float32), language=voice.lang, beam_size=1,
+                                         word_timestamps=True)
+                words = [[w.word.strip(), round(float(w.start), 3), round(float(w.end), 3)] for s in segs for w in (s.words or [])]
+            rows.append({"scene": si, "text": shown, "spoken": spoken, "start": round(pos / SR, 4),
+                         "dur": round(len(wav) / SR, 4), "words": words})
+            chunks.append(wav); pos += len(wav)
+    pcm = (np.clip(np.concatenate(chunks), -1, 1) * 32767).astype("<i2").tobytes()
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "s16le", "-ar", str(SR), "-ac", "1", "-i", "-",
+                    str(out / "voice.flac")], input=pcm, check=True)
+    (out / "voice.json").write_text(json.dumps({"sr": SR, "lines": rows}, ensure_ascii=False, indent=1), encoding="utf-8")
+    flagged = [r for r in voice.report if r["wer"] > 0.2]
+    (out / "qa.json").write_text(json.dumps({"lines": voice.report, "flagged": flagged}, ensure_ascii=False, indent=1),
+                                 encoding="utf-8")
+    print(f"voice only: {len(rows)} lines, {pos / SR:.1f} s", flush=True)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("episode"); ap.add_argument("out")
@@ -593,6 +625,8 @@ def main():
     if ep.get("kind") == "cartoon":  # drawn cartoon Shorts: see cartoon.py
         from cartoon import render_cartoon
         return render_cartoon(ep, epdir, out, fake=a.fake_tts)
+    if ep.get("voice_only"):  # narration track + word times for videos that are drawn elsewhere
+        return voice_only(ep, work, out, a.fake_tts)
     scenes = ep["scenes"][: a.max_scenes] if a.max_scenes else ep["scenes"]
     vertical = ep.get("format") == "short"
     W, H = (1080, 1920) if vertical else (1920, 1080)

@@ -7,7 +7,8 @@ import sys
 from pathlib import Path
 
 out = Path(sys.argv[2])
-subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(out / "video.mp4"), "-t", "60", "-vn",
+src = out / "video.mp4" if (out / "video.mp4").exists() else out / "voice.flac"  # voice_only jobs have no video
+subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(src), "-t", "60", "-vn",
                 "-b:a", "128k", str(out / "sample.mp3")], check=True)
 qa = json.loads((out / "qa.json").read_text(encoding="utf-8")) if (out / "qa.json").exists() else {"lines": []}
 lines = qa["lines"]
