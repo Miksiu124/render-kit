@@ -147,8 +147,39 @@ POSES = {  # (elbow, hand) of the arm on the facing side ("front") and the other
 }
 
 
+def draw_sock(look, mood, face, boil, blink=False):
+    """A sock with eyes on the same canvas as a person (it never speaks). "sandal": true puts a sandal on it."""
+    img = Image.new("RGBA", (CW * SS, CH * SS), (0, 0, 0, 0))
+    pen = Pen(img, np.random.default_rng(seed_of("boil", look.get("_id", "sock"), boil)))
+    f = 1 if face == "right" else -1
+    X = lambda x: CW / 2 + f * x
+    base = CH - 40
+    col, stripe = hexc(look.get("color"), (150, 152, 160)), hexc(look.get("stripe"), (210, 70, 70))
+    pen.poly([(X(-150), 190), (X(60), 180), (X(70), 560), (X(190), 640), (X(230), 740), (X(190), base), (X(-110), base),
+              (X(-170), 770)], fill=col, width=8)
+    pen.poly([(X(-158), 130), (X(68), 120), (X(64), 215), (X(-154), 225)], fill=stripe, width=8)
+    pen.poly([(X(-152), 270), (X(62), 262), (X(63), 300), (X(-154), 308)], fill=stripe, width=5)
+    pen.blob(X(165), 790, 34, 44, tuple(max(0, c - 35) for c in col), width=5)  # darned toe
+    for ex in (-95, 5):
+        pen.blob(X(ex), 410, 40, 44, (255, 255, 255), width=6, n=30, amp=0.8)
+        if blink or mood == "happy":
+            pen.curve(X(ex) - 34, 415, X(ex) + 34, 415, -26, width=6)
+        else:
+            pen.dot(X(ex + 10), 416, 13)
+        if mood == "angry":
+            pen.poly([(X(ex - 40), 340 if ex < -40 else 372), (X(ex + 40), 372 if ex < -40 else 340)], width=9, closed=False)
+    pen.curve(X(-85), 505, X(0), 505, 30 if mood in ("happy", "smug") else -22 if mood in ("sad", "angry") else 0, width=7)
+    if look.get("sandal"):
+        pen.poly([(X(-190), base - 6), (X(250), base - 6), (X(245), base + 30), (X(-185), base + 30)], fill=(110, 70, 40), width=7)
+        pen.poly([(X(60), base - 4), (X(95), 640), (X(150), 625), (X(140), base - 4)], fill=(150, 95, 50), width=7)
+        pen.poly([(X(-165), 700), (X(100), 660), (X(105), 705), (X(-160), 748)], fill=(150, 95, 50), width=7)
+    return img
+
+
 def draw_character(look, mood, mouth, pose, face, boil, blink=False):
     """One character drawing as RGBA (CW x CH * SS). mouth: 0 closed, 1 half, 2 open."""
+    if look.get("kind") == "sock":
+        return draw_sock(look, mood, face, boil, blink)
     cid = look.get("_id", "x")
     shape_rng = np.random.default_rng(seed_of("shape", cid))
     rng = np.random.default_rng(seed_of("boil", cid, boil))
