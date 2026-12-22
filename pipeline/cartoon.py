@@ -689,6 +689,29 @@ def impact_layer(text, scale, rot, color):
     return img.rotate(rot, expand=True, resample=Image.BICUBIC)
 
 
+def note_layer(text, boil):
+    """Yellow fridge note shown after the last line (ep["note"]); "\\n" starts a new line, the last one is the signature."""
+    *body, sign = text.split("\n")
+    d = ImageDraw.Draw(Image.new("RGB", (1, 1)))
+    f, fs = hand(64), hand(50)
+    lines = [x for part in body for x in text_block(part, f, 600, d)]
+    lh = 70
+    w = int(max(d.textlength(x, font=f) for x in lines)) + 110
+    h = lh * len(lines) + 115
+    img = Image.new("RGBA", (w + 40, h + 40), (0, 0, 0, 0))
+    dd = ImageDraw.Draw(img)
+    j = np.random.default_rng(seed_of("note", text, boil)).normal(0, 3, 8)
+    pts = [(20 + j[0], 20 + j[1]), (w + 20 + j[2], 20 + j[3]), (w + 20 + j[4], h + 20 + j[5]), (20 + j[6], h + 20 + j[7])]
+    dd.polygon(pts, fill=(255, 226, 92))
+    dd.line(pts + pts[:2], fill=INK, width=8, joint="curve")
+    y = 40
+    for x in lines:
+        dd.text(((img.width - d.textlength(x, font=f)) / 2, y), x, font=f, fill=INK)
+        y += lh
+    dd.text((w - 25 - d.textlength(sign, font=fs), y + 2), sign, font=fs, fill=(190, 40, 40))
+    return img.rotate(3, expand=True, resample=Image.BICUBIC)
+
+
 def card_image(text, boil, color):
     rng = np.random.default_rng(seed_of("card", text, boil))
     img = Image.new("RGB", (W * SS, H * SS), color)
@@ -858,7 +881,10 @@ def render_cartoon(ep, epdir, out, fake=False):
             t = e + GAP + ln.get("pause", 0)
         t += b.get("hold", 0.2)
         bt.append((b0, t, lines_t))
-    total = t + ep.get("tail", 0.4)
+    note_at = t if ep.get("note") else None
+    if note_at is not None:
+        audio_parts.append((note_at, sfx("pop", 0), 1.0))
+    total = t + ep.get("tail", 0.4 if note_at is None else 1.7)
     reports = [r for v in voices.values() for r in v.report]
     (out / "qa.json").write_text(json.dumps({"lines": reports, "flagged": [r for r in reports if r["wer"] > 0.25]},
                                             ensure_ascii=False, indent=1), encoding="utf-8")
@@ -1057,6 +1083,14 @@ def render_cartoon(ep, epdir, out, fake=False):
                             bub_cache[key] = impact_layer(ln["boom"], sc_, -7 + boil * 2, accent)
                         im = bub_cache[key]
                         frame.paste(im, (int(W / 2 - im.width / 2), int(ep.get("boom_y", 980) - im.height / 2)), im)
+        # fridge note at the very end, above the area the Shorts buttons cover
+        if note_at is not None and tt >= note_at:
+            if ("note", boil) not in title_cache:
+                title_cache["note", boil] = note_layer(ep["note"], boil)
+            im = title_cache["note", boil]
+            z = 0.7 + 0.3 * ease((tt - note_at) / 0.15)
+            im = im if z > 0.999 else im.resize((int(im.width * z), int(im.height * z)), Image.BILINEAR)
+            frame.paste(im, (int(W / 2 - im.width / 2), int(ep.get("note_y", 1330) - im.height / 2)), im)
         # header
         head = b.get("header", ep.get("header"))
         if head and not b.get("card"):
