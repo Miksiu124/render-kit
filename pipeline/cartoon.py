@@ -408,6 +408,9 @@ def draw_character(look, mood, mouth, pose, face, boil, blink=False):
             pen.poly([(x - 40, y - 60), (x + 40, y - 54), (x + 36, y + 50), (x - 44, y + 44)], fill=(250, 250, 245), width=5)
             for k in range(4):
                 pen.poly([(x - 28, y - 34 + k * 20), (x + 24, y - 30 + k * 20)], width=3, closed=False, color=(120, 120, 130))
+        elif item == "banknote":
+            pen.poly([(x - 56, y - 44), (x + 56, y - 38), (x + 54, y + 24), (x - 58, y + 18)], fill=(120, 175, 110), width=5)
+            pen.blob(x, y - 10, 17, 17, (185, 215, 165), width=4, n=16)
         elif item == "remote":
             pen.poly([(x - 14, y - 50), (x + 14, y - 50), (x + 14, y + 30), (x - 14, y + 30)], fill=(30, 30, 35), width=4)
             pen.dot(x, y - 34, 6, (220, 50, 50))
