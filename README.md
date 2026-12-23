@@ -52,7 +52,7 @@ tags like `[shouts]` are allowed in `say` and are left out of the speech-to-text
                "sfx": "boing", "sfx_at": "end", "pause": 0.3, "react": {"b": "shock"}}]}]}
 ```
 Moods: neutral, happy, angry, shock, smug, sad, worried, tired, deadinside, sideeye, crazy. Poses: idle, point, up, hips,
-shrug, facepalm, phone, wave, think, hold, cross, fists. Items: phone, cup, paper, remote, spoon. Sounds: boom, pop, boing,
+shrug, facepalm, phone, wave, think, hold, cross, fists. Items: phone, cup, paper, banknote, remote, spoon. Sounds: boom, pop, boing,
 ding, slap, scratch, crickets, fail, tada, whoosh, tick, drill. Fonts: Bangers and Patrick Hand (SIL OFL).
 Test without credits: `python pipeline/render.py EPISODE_DIR OUT --fake-tts`.
 
