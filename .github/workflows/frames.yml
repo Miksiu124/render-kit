@@ -1,0 +1,73 @@
+name: Frames
+
+# Splits a frame-by-frame Python renderer over many machines. The code is read at run time from the private source
+# repo; every machine encodes its share and pushes it back there on a branch of its own. Nothing is printed here.
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Branch in the source repo'
+        required: true
+      dir:
+        description: 'Folder with film.py'
+        required: true
+      size:
+        description: 'Frame size'
+        default: '640x360'
+      samples:
+        description: 'Samples per pixel'
+        default: '8'
+      out:
+        description: 'Prefix of the result branches'
+        default: 'frames-draft'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: frames-${{ inputs.out }}
+
+jobs:
+  part:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        i: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    env:
+      TOKEN: ${{ secrets.SOURCE_TOKEN }}
+      URL: github.com/Miksiu124/apify-tools
+      REF: ${{ inputs.ref }}
+      DIR: ${{ inputs.dir }}
+      SIZE: ${{ inputs.size }}
+      SAMPLES: ${{ inputs.samples }}
+      OUT: ${{ inputs.out }}
+      I: ${{ matrix.i }}
+    steps:
+      - name: Fetch job input
+        run: |
+          git clone -q --depth 1 --branch "$REF" --filter=blob:none --sparse "https://x-access-token:${TOKEN}@${URL}" src > /dev/null 2>&1
+          cd src && git sparse-checkout set "$DIR" > /dev/null 2>&1 && test -f "$DIR/film.py"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Install
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg libxrender1 libxi6 libxkbcommon0 libsm6 libice6 libgl1 libegl1 libxxf86vm1 libxfixes3 fonts-crosextra-carlito > /dev/null 2>&1
+          pip install -q bpy shapely numpy pillow matplotlib
+      - name: Render
+        run: |
+          cd "src/$DIR"
+          timeout 340m python film.py /tmp/f --size "$SIZE" --samples "$SAMPLES" --part "$I/20" > /tmp/log.txt 2>&1 && ok=1 || ok=0
+          mkdir -p /tmp/o && tail -c 20000 /tmp/log.txt > /tmp/o/log.txt && ls /tmp/f > /tmp/o/names.txt || true
+          ffmpeg -v error -framerate 12 -pattern_type glob -i '/tmp/f/*.jpg' -c:v libx264 -preset slow -crf 9 -pix_fmt yuv444p /tmp/o/part.mp4 > /dev/null 2>&1 || true
+          echo "ok=$ok" >> "$GITHUB_ENV"
+      - name: Push results to the source repo
+        run: |
+          cd /tmp/o && git init -q -b r && git config user.name "github-actions[bot]" && git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A > /dev/null && git commit -qm "frames $I" > /dev/null
+          for k in 1 2 3 4 5; do git push -q -f "https://x-access-token:${TOKEN}@${URL}" "r:refs/heads/$OUT-$I" > /dev/null 2>&1 && echo pushed && break; sleep $((k * 7)); done
+      - name: Fail if the render failed
+        if: env.ok != '1'
+        run: exit 1
