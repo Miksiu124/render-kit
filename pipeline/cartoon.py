@@ -414,6 +414,12 @@ def draw_character(look, mood, mouth, pose, face, boil, blink=False):
         elif item == "remote":
             pen.poly([(x - 14, y - 50), (x + 14, y - 50), (x + 14, y + 30), (x - 14, y + 30)], fill=(30, 30, 35), width=4)
             pen.dot(x, y - 34, 6, (220, 50, 50))
+        elif item == "mop":
+            fy = FOOT - 2  # the head rests on the floor
+            pen.poly([(x, y - 170), (x + f * 10, fy - 40)], width=8, closed=False, color=(160, 110, 60))
+            for k in range(-3, 4):
+                pen.curve(x + f * 10, fy - 44, x + f * 10 + k * 16, fy, k * 3, width=9, color=(150, 165, 185))
+            pen.poly([(x + f * 10 - 24, fy - 52), (x + f * 10 + 24, fy - 52), (x + f * 10 + 24, fy - 36), (x + f * 10 - 24, fy - 36)], fill=(90, 130, 190), width=4)
         elif item == "spoon":
             pen.poly([(x, y + 20), (x + f * 10, y - 90)], width=7, closed=False, color=(160, 110, 60))
             pen.blob(x + f * 12, y - 110, 22, 30, (160, 110, 60), width=5)
