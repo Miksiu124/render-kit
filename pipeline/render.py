@@ -273,6 +273,8 @@ def wrap(text, f, maxw, d):
 
 # ---------------------------------------------------------------- TTS
 class Voice:
+    model = asr = None  # loaded once and shared by every voice: a runner has no memory for several copies
+
     def __init__(self, ep, cache, fake=False):
         self.fake, self.cache = fake, cache
         v = ep.get("voice", {})
@@ -289,15 +291,13 @@ class Voice:
                                           "speed": v.get("speed", 1.0)}}
         self.kw = {"exaggeration": v.get("exaggeration", 0.5), "cfg_weight": v.get("cfg_weight", 0.5),
                    "temperature": v.get("temperature", 0.8)}
-        self.model = None
-        self.asr = None
         self.report = []
 
     def _wer(self, wav, text):
         """Word error rate of a speech-to-text pass against the intended text (0 = perfect)."""
         if self.asr is None:
             from faster_whisper import WhisperModel
-            self.asr = WhisperModel("small", device="cpu", compute_type="int8")
+            Voice.asr = WhisperModel("small", device="cpu", compute_type="int8")
         from scipy.signal import resample_poly
         text = re.sub(r"\[[^\]]*\]", " ", text)  # audio tags ([shouts], [laughs]) are not spoken words
         segs, _ = self.asr.transcribe(resample_poly(wav, 2, 3).astype(np.float32), language=self.lang, beam_size=1, vad_filter=False)
@@ -363,9 +363,9 @@ class Voice:
     def _load(self):
         from chatterbox.mtl_tts import ChatterboxMultilingualTTS
         try:
-            self.model = ChatterboxMultilingualTTS.from_pretrained(device="cpu", t3_model="v3")
+            Voice.model = ChatterboxMultilingualTTS.from_pretrained(device="cpu", t3_model="v3")
         except TypeError:
-            self.model = ChatterboxMultilingualTTS.from_pretrained(device="cpu")
+            Voice.model = ChatterboxMultilingualTTS.from_pretrained(device="cpu")
 
     def say(self, text):
         extra = [self.el] if self.provider == "elevenlabs" else []

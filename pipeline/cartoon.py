@@ -1153,7 +1153,7 @@ def render_cartoon(ep, epdir, out, fake=False):
     fmt = ep.get("format", "short")
     set_format(fmt)
     cast = ep["cast"]
-    voices, shared = {}, {}  # characters with the same voice (apart from pitch) share one loaded model
+    voices, shared = {}, {}  # characters with the same voice (apart from pitch) share one Voice; the speech model itself is always shared
     for cid, c in cast.items():
         cfg = {k: v for k, v in c.get("voice", {}).items() if k != "pitch"}
         key = json.dumps(cfg, sort_keys=True)
