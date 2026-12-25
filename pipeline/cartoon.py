@@ -436,6 +436,14 @@ def draw_character(look, mood, mouth, pose, face, boil, blink=False):
             else:
                 spikes.append((x, y))
         pen.poly(spikes, fill=hairc, width=6, amp=1.4)
+    elif hair == "hacked":  # home haircut gone wrong: tufts of random length with bald gaps
+        arc = cap(0, 0, hry * 0.3)
+        n = max(3, len(arc) // 6)
+        for j in range(0, len(arc) - 2, n):
+            seg = arc[j:j + max(2, n - 1)]
+            up = [18, 78, 6, 46, 96][(j // n) % 5]
+            root = [(hx + (x - hx) * 0.88, y + 26) for x, y in seg]  # rooted below the skull line
+            pen.poly(root + [(x + (x - hx) * 0.12, y - up) for x, y in reversed(seg)], fill=hairc, width=6, amp=1.4)
     elif hair == "perm":
         prng = np.random.default_rng(seed_of("perm", cid))
         for _ in range(26):
@@ -541,6 +549,21 @@ def draw_character(look, mood, mouth, pose, face, boil, blink=False):
         elif item == "sack":
             pen.blob(x, y + 26, 74, 84, (178, 140, 92), width=7, lumps=[(3, 0.06, 0.5)])
             pen.poly([(x - 28, y - 50), (x + 28, y - 50), (x + 40, y - 92), (x - 40, y - 92)], fill=(178, 140, 92), width=6)
+        elif item == "wrench":
+            pen.poly([(x, y + 40), (x + f * 8, y - 110)], width=17, closed=False, color=(150, 158, 170))
+            pen.blob(x + f * 9, y - 130, 30, 30, (150, 158, 170), width=6, n=20)
+            pen.poly([(x + f * 9 - 11, y - 168), (x + f * 9 + 11, y - 168), (x + f * 9 + 9, y - 132), (x + f * 9 - 9, y - 132)],
+                     fill=(236, 238, 240), width=5)
+        elif item == "scissors":
+            for s_ in (-1, 1):
+                pen.poly([(x + s_ * 14, y - 8), (x - s_ * 20, y - 128)], width=9, closed=False, color=(168, 176, 188))
+                pen.blob(x + s_ * 20, y + 14, 19, 23, None, width=8, n=18)
+        elif item == "colander":
+            pen.poly([(x - 92, y - 60), (x + 92, y - 60), (x + 58, y + 40), (x - 58, y + 40)], fill=(196, 202, 210), width=7)
+            pen.poly([(x - 112, y - 60), (x + 112, y - 60)], width=11, closed=False, color=(140, 148, 160))
+            for a in range(3):
+                for b in range(4):
+                    pen.dot(x - 48 + b * 32, y - 36 + a * 26, 6)
         elif item == "spoon":
             pen.poly([(x, y + 20), (x + f * 10, y - 90)], width=7, closed=False, color=(160, 110, 60))
             pen.blob(x + f * 12, y - 110, 22, 30, (160, 110, 60), width=5)
@@ -559,10 +582,11 @@ WALLS = {"kitchen": (247, 226, 170), "room": (196, 214, 236), "classroom": (226,
          "shop": (245, 236, 220), "street": (150, 205, 240), "bus": (226, 222, 200), "urzad": (228, 220, 200),
          "plain": (243, 239, 230), "night": (40, 44, 70), "bathroom": (200, 228, 236), "stairs": (210, 196, 176), "park": (160, 215, 245),
          "castle": (206, 198, 186), "field": (176, 220, 244), "forest": (190, 220, 190), "road": (44, 52, 84),
-         "manor": (236, 220, 188), "river": (186, 222, 240)}
+         "manor": (236, 220, 188), "river": (186, 222, 240), "garage": (206, 212, 214), "salon": (244, 214, 220),
+         "clinic": (214, 236, 232)}
 FLOORS = {"kitchen": (200, 160, 120), "street": (150, 150, 155), "park": (120, 190, 100), "night": (30, 30, 45),
           "castle": (150, 140, 130), "field": (190, 196, 96), "forest": (104, 142, 80), "road": (70, 74, 70),
-          "manor": (156, 112, 74), "river": (214, 196, 140),
+          "manor": (156, 112, 74), "river": (214, 196, 140), "garage": (142, 144, 148), "clinic": (188, 206, 206),
           "bus": (120, 120, 125), "stairs": (170, 150, 130), "urzad": (180, 170, 150)}
 
 
@@ -794,6 +818,51 @@ def _room(bg, boil, opts):
             pen.poly([(110, 1420), (970, 1410), (880, 1590), (200, 1596)], fill=(140, 92, 56), width=9)
             pen.poly([(540, 1416), (540, 1000)], width=14, closed=False, color=(110, 72, 44))
             pen.poly([(556, 1020), (800, 1310), (556, 1330)], fill=(246, 240, 224), width=7)
+    elif bg == "garage":
+        for k in range(6):  # tools on the wall
+            x = 90 + k * 62
+            pen.poly([(x, 460), (x + 4, 580 + (k % 3) * 30)], width=13, closed=False, color=(120, 126, 136))
+            pen.blob(x, 452, 19, 19, (120, 126, 136), width=5, n=18)
+        pen.poly([(60, 420), (440, 420)], width=9, closed=False, color=(150, 100, 60))
+        for k in range(3):  # tyres
+            pen.blob(120, FLOOR - 110 - k * 92, 108, 50, (58, 58, 64), width=7)
+            pen.blob(120, FLOOR - 120 - k * 92, 48, 18, (120, 122, 128), width=5)
+        car = hexc(opts.get("car"), (214, 72, 60))
+        pen.poly([(420, 1290), (560, 1090), (860, 1080), (985, 1280)], fill=(190, 226, 244), width=8)
+        pen.poly([(705, 1086), (712, 1284)], width=8, closed=False)
+        pen.poly([(330, 1300), (430, 1280), (1100, 1276), (1100, 1520), (330, 1530)], fill=car, width=9)
+        pen.poly([(330, 1300), (430, 1282), (330, 1030), (262, 1052)], fill=car, width=8)  # open bonnet
+        pen.blob(372, 1372, 34, 30, (255, 240, 170), width=6)
+        for x in (510, 930):
+            pen.blob(x, 1532, 98, 94, (50, 50, 56), width=8)
+            pen.blob(x, 1532, 44, 42, (190, 194, 200), width=6)
+    elif bg == "salon":
+        for x in (90, 600):
+            pen.poly([(x, 440), (x + 350, 440), (x + 350, 960), (x, 960)], fill=(206, 232, 242), width=10)
+            pen.poly([(x + 60, 900), (x + 200, 520)], width=6, closed=False, color=(240, 250, 252))
+            for k in range(4):
+                pen.blob(x + 40 + k * 90, 418, 20, 20, (255, 236, 150), width=5, n=18)
+        pen.poly([(-20, 1080), (1100, 1080), (1100, 1140), (-20, 1140)], fill=(250, 246, 240), width=7)
+        for k, (x, h_, c) in enumerate([(70, 120, (120, 180, 210)), (150, 90, (240, 190, 90)), (225, 140, (180, 120, 190)),
+                                        (850, 110, (120, 190, 140)), (930, 150, (226, 100, 110)), (1010, 90, (120, 180, 210))]):
+            pen.poly([(x, 1080), (x, 1080 - h_), (x + 48, 1080 - h_), (x + 48, 1080)], fill=c, width=5)
+        pen.poly([(400, 1220), (700, 1220), (690, 1430), (410, 1430)], fill=(60, 60, 70), width=8)
+        pen.poly([(550, 1430), (550, FLOOR - 60)], width=22, closed=False, color=(150, 155, 165))
+        pen.blob(550, FLOOR - 52, 130, 22, (150, 155, 165), width=6)
+    elif bg == "clinic":
+        pen.poly([(90, 440), (330, 440), (330, 740), (90, 740)], fill=(250, 250, 250), width=7)  # tooth poster
+        pen.poly([(140, 540), (170, 500), (210, 520), (250, 500), (280, 540), (262, 610), (248, 690), (224, 640), (196, 640),
+                  (172, 690), (158, 610)], fill=(255, 255, 255), width=7)
+        pen.curve(182, 566, 238, 566, 18, width=5)
+        pen.poly([(1010, 360), (840, 470), (700, 430)], width=14, closed=False, color=(150, 160, 170))
+        pen.blob(660, 450, 84, 46, (240, 244, 246), width=7, rot=0.35)
+        pen.blob(650, 474, 52, 22, (255, 246, 170), width=5, rot=0.35)
+        ch = (92, 176, 178)
+        pen.poly([(330, 1390), (720, 1390), (1000, 1080), (1050, 1130), (790, 1480), (330, 1490)], fill=ch, width=9)
+        pen.poly([(560, 1490), (640, 1490), (660, FLOOR - 60), (540, FLOOR - 60)], fill=(170, 180, 186), width=7)
+        pen.poly([(-20, 1160), (220, 1160), (220, 1200), (-20, 1200)], fill=(250, 250, 250), width=6)
+        for k in range(4):
+            pen.poly([(40 + k * 40, 1156), (52 + k * 40, 1090)], width=6, closed=False, color=(140, 150, 160))
     elif bg == "night":
         for _ in range(30):
             pen.dot(rng.uniform(0, W), rng.uniform(0, FLOOR - 300), rng.uniform(2, 5), (250, 250, 220))
