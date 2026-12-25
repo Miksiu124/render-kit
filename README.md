@@ -39,20 +39,20 @@ tags like `[shouts]` are allowed in `say` and are left out of the speech-to-text
 
 ```json
 {"kind": "cartoon", "format": "short", "lang": "pl", "title": "...", "header": "text on top all video", "description": "...",
- "cast": {"a": {"look": {"head": "bean|round|potato|egg|long|square", "hair": "short|spiky|bun|pony|long|perm|bald3|cap|scarf|kolpak|beret|helmet|hardhat",
+ "cast": {"a": {"look": {"head": "bean|round|potato|egg|long|square", "hair": "short|spiky|bun|pony|long|perm|bald3|cap|scarf|kolpak|beret|helmet|hardhat|hacked",
                          "skin": "#f4cfa6", "hair_color": "#4a3020", "shirt": "#3f7fe0", "pants": "#2e3a55", "mustache": true,
                          "glasses": true, "apron": true, "dress": true, "stubble": true, "tie": "#c33", "width": 1.2, "size": 0.9},
                 "voice": {"provider": "elevenlabs", "voice_id": "...", "model": "eleven_v3", "stability": 0.5}}},
  "beats": [
    {"card": "5 minutes later", "dur": 1.4, "color": "#e8a23a", "sfx": "whoosh"},
-   {"bg": "kitchen|room|classroom|office|shop|street|bus|urzad|stairs|park|night|plain", "sign": "TEXT", "board": ["chalk", "lines"],
+   {"bg": "kitchen|room|classroom|office|shop|street|bus|urzad|stairs|park|night|plain|garage|salon|clinic", "sign": "TEXT", "board": ["chalk", "lines"],
     "chars": [{"id": "a", "x": 0.3, "mood": "neutral", "pose": "idle", "item": "phone", "face": "right"}],
     "lines": [{"who": "a", "text": "On screen", "say": "[shouts] Spoken", "mood": "angry", "pose": "point",
                "zoom": 1.5, "shout": true, "shake": true, "jump": true, "tremble": true, "boom": "IMPACT", "boom_at": "end",
                "sfx": "boing", "sfx_at": "end", "pause": 0.3, "react": {"b": "shock"}}]}]}
 ```
 Moods: neutral, happy, angry, shock, smug, sad, worried, tired, deadinside, sideeye, crazy. Poses: idle, point, up, hips,
-shrug, facepalm, phone, wave, think, hold, cross, fists. Items: phone, cup, paper, banknote, remote, spoon, mop, sword, swords, shovel, box, slab, column, sack. Sounds: boom, pop, boing,
+shrug, facepalm, phone, wave, think, hold, cross, fists. Items: phone, cup, paper, banknote, remote, spoon, mop, sword, swords, shovel, box, slab, column, sack, wrench, scissors, colander. Sounds: boom, pop, boing,
 ding, slap, scratch, crickets, fail, tada, whoosh, tick, drill, cluck, clang. Fonts: Bangers and Patrick Hand (SIL OFL).
 Test without credits: `python pipeline/render.py EPISODE_DIR OUT --fake-tts`.
 
