@@ -39,7 +39,7 @@ tags like `[shouts]` are allowed in `say` and are left out of the speech-to-text
 
 ```json
 {"kind": "cartoon", "format": "short", "lang": "pl", "title": "...", "header": "text on top all video", "description": "...",
- "cast": {"a": {"look": {"head": "bean|round|potato|egg|long|square", "hair": "short|spiky|bun|pony|long|perm|bald3|cap|scarf",
+ "cast": {"a": {"look": {"head": "bean|round|potato|egg|long|square", "hair": "short|spiky|bun|pony|long|perm|bald3|cap|scarf|kolpak|beret|helmet|hardhat",
                          "skin": "#f4cfa6", "hair_color": "#4a3020", "shirt": "#3f7fe0", "pants": "#2e3a55", "mustache": true,
                          "glasses": true, "apron": true, "dress": true, "stubble": true, "tie": "#c33", "width": 1.2, "size": 0.9},
                 "voice": {"provider": "elevenlabs", "voice_id": "...", "model": "eleven_v3", "stability": 0.5}}},
@@ -52,9 +52,13 @@ tags like `[shouts]` are allowed in `say` and are left out of the speech-to-text
                "sfx": "boing", "sfx_at": "end", "pause": 0.3, "react": {"b": "shock"}}]}]}
 ```
 Moods: neutral, happy, angry, shock, smug, sad, worried, tired, deadinside, sideeye, crazy. Poses: idle, point, up, hips,
-shrug, facepalm, phone, wave, think, hold, cross, fists. Items: phone, cup, paper, banknote, remote, spoon, mop. Sounds: boom, pop, boing,
-ding, slap, scratch, crickets, fail, tada, whoosh, tick, drill. Fonts: Bangers and Patrick Hand (SIL OFL).
+shrug, facepalm, phone, wave, think, hold, cross, fists. Items: phone, cup, paper, banknote, remote, spoon, mop, sword, swords, shovel, box, slab, column, sack. Sounds: boom, pop, boing,
+ding, slap, scratch, crickets, fail, tada, whoosh, tick, drill, cluck, clang. Fonts: Bangers and Patrick Hand (SIL OFL).
 Test without credits: `python pipeline/render.py EPISODE_DIR OUT --fake-tts`.
+
+### Costumes, period backgrounds and one voice for everybody
+More look options: `crown`, `ruff`, `cape` (colour), `cross` (colour, on a surcoat), `sash` (colour), `stripes` (number of dark bands), `beard` (true or colour, `beard_len`), `plume` (helmet feather), `cap_color`, `fur`. `"kind": "hen"` draws a hen (use `size` 0.6). Backgrounds: `castle` (`banner` colour), `field` (`"tents": true`), `forest`, `road` (night), `manor`, `river` (`"boat": true`, put people at `y` -130).
+`"pitch": 1.2` in a character's `voice` raises (or below 1 lowers) the voice without changing its length. Characters with otherwise equal voice settings share one loaded model, so a single narrator voice can play the whole cast. A line whose `who` is not in the beat's `chars` is shown in the yellow narrator box.
 
 ### Fridge note at the end
 Optional `"note": "Subskrypcja sama się\nnie kliknie.\nMama"`: a yellow note pops in after the last line and stays for 1.7 s (`tail` changes it, `note_y` moves it). `\n` starts a new line; the last line is the red signature, so give at least two. Shorts only.
