@@ -176,10 +176,53 @@ def draw_sock(look, mood, face, boil, blink=False):
     return img
 
 
+def draw_hen(look, mood, mouth, face, boil, blink=False):
+    """A hen on the same canvas as a person (use "size" around 0.6)."""
+    img = Image.new("RGBA", (CW * SS, CH * SS), (0, 0, 0, 0))
+    pen = Pen(img, np.random.default_rng(seed_of("boil", look.get("_id", "hen"), boil)))
+    f = 1 if face == "right" else -1
+    X = lambda x: CW / 2 + f * x
+    col = hexc(look.get("color"), (236, 226, 206))
+    dark = tuple(max(0, c - 40) for c in col)
+    red, beak = (214, 58, 48), (240, 170, 50)
+    for lx in (-30, 45):  # legs and toes
+        pen.poly([(X(lx), 740), (X(lx + 6), CH - 34)], width=10, closed=False, color=beak)
+        for tx in (-34, 4, 44):
+            pen.poly([(X(lx + 6), CH - 40), (X(lx + 6 + tx), CH - 24)], width=9, closed=False, color=beak)
+    pen.poly([(X(-150), 560), (X(-262), 400), (X(-205), 420), (X(-215), 330), (X(-150), 380), (X(-130), 310), (X(-70), 500)],
+             fill=dark, width=8)  # tail
+    pen.poly([(X(150), 250), (X(168), 420), (X(210), 560), (X(160), 700), (X(30), 768), (X(-110), 748), (X(-190), 640),
+              (X(-150), 520), (X(-20), 500), (X(36), 400), (X(40), 250)], fill=col, width=9)
+    pen.poly([(X(-110), 570), (X(30), 560), (X(60), 620), (X(-10), 690), (X(-90), 660)], fill=dark, width=7)  # wing
+    pen.blob(X(95), 250, 82, 78, col, width=8)
+    for cx_, cy_, r in ((50, 168, 26), (92, 150, 30), (134, 170, 24)):
+        pen.blob(X(cx_), cy_, r, r * 1.2, red, width=6, n=20)
+    pen.blob(X(92), 192, 58, 22, red, width=0)
+    gap = (0, 12, 26)[mouth]
+    pen.poly([(X(162), 236), (X(238), 262 - gap / 3), (X(164), 270)], fill=beak, width=6)
+    if gap:
+        pen.poly([(X(162), 270), (X(222), 276 + gap), (X(158), 290)], fill=beak, width=6)
+    pen.blob(X(150), 312, 17, 30, red, width=5, n=20)
+    r = 32 if mood in ("shock", "crazy") else 25
+    if blink or mood == "happy":
+        pen.curve(X(112) - 22, 240, X(112) + 22, 240, -18, width=6)
+    else:
+        pen.blob(X(112), 236, r, r, (255, 255, 255), width=5, n=26, amp=0.7)
+        pen.dot(X(118), 238, r * (0.3 if mood in ("shock", "crazy") else 0.45))
+    if mood in ("tired", "smug", "sideeye", "deadinside"):
+        pen.poly([(X(82), 206), (X(142), 206), (X(142), 234), (X(82), 234)], fill=col, width=0)
+        pen.poly([(X(84), 234), (X(142), 234)], width=6, closed=False)
+    if mood == "angry":
+        pen.poly([(X(80), 188), (X(142), 214)], width=9, closed=False)
+    return img
+
+
 def draw_character(look, mood, mouth, pose, face, boil, blink=False):
     """One character drawing as RGBA (CW x CH * SS). mouth: 0 closed, 1 half, 2 open."""
     if look.get("kind") == "sock":
         return draw_sock(look, mood, face, boil, blink)
+    if look.get("kind") == "hen":
+        return draw_hen(look, mood, mouth, face, boil, blink)
     cid = look.get("_id", "x")
     shape_rng = np.random.default_rng(seed_of("shape", cid))
     rng = np.random.default_rng(seed_of("boil", cid, boil))
@@ -205,6 +248,9 @@ def draw_character(look, mood, mouth, pose, face, boil, blink=False):
     # long hair behind the head
     if hair in ("long", "pony"):
         pen.blob(hx - f * 10, hy + 40, hrx * 1.08, hry * 1.05, hairc, width=6, lumps=lump, amp=1.2)
+    if look.get("cape"):
+        pen.poly([(cx - 70 * tw, sh_y - 6), (cx + 70 * tw, sh_y - 6), (cx + 150 * tw, FOOT - 70), (cx - 150 * tw, FOOT - 70)],
+                 fill=hexc(look["cape"], (170, 40, 50)), width=7)
     # legs
     leg_l, leg_r = cx - 42 * tw, cx + 42 * tw
     for lx, sgn in ((leg_l, -1), (leg_r, 1)):
@@ -225,6 +271,17 @@ def draw_character(look, mood, mouth, pose, face, boil, blink=False):
     if look.get("tie"):
         pen.poly([(cx - 10, sh_y + 6), (cx + 10, sh_y + 6), (cx + 16, sh_y + 110), (cx, sh_y + 130), (cx - 16, sh_y + 110)],
                  fill=hexc(look["tie"], (200, 40, 40)), width=4)
+    if look.get("cross"):  # big cross on a surcoat
+        cc = hexc(look["cross"], INK)
+        pen.poly([(cx, sh_y + 34), (cx, hip_y - 10)], width=26, closed=False, color=cc)
+        pen.poly([(cx - top * 0.34, sh_y + 100), (cx + top * 0.34, sh_y + 100)], width=26, closed=False, color=cc)
+    for k in range(int(look.get("stripes", 0))):  # dark bands (bee, sailor)
+        yy = sh_y + 62 + k * 62
+        w0 = (top + (bot - top) * (yy - sh_y) / (hip_y - sh_y)) / 2 - 4
+        pen.poly([(cx - w0, yy), (cx + w0, yy), (cx + w0 + 2, yy + 28), (cx - w0 - 2, yy + 28)], fill=(42, 38, 34), width=0)
+    if look.get("sash"):
+        pen.poly([(cx - bot * 0.47, hip_y - 52), (cx + bot * 0.47, hip_y - 52), (cx + bot * 0.49, hip_y - 10),
+                  (cx - bot * 0.49, hip_y - 10)], fill=hexc(look["sash"], (200, 60, 50)), width=5)
     if look.get("logo"):
         pen.d.text(((cx - 10) * SS, (sh_y + 70) * SS), look["logo"], font=hand(54 * SS), fill=INK, anchor="mm")
 
@@ -245,6 +302,8 @@ def draw_character(look, mood, mouth, pose, face, boil, blink=False):
 
     # head
     pen.blob(cx, neck_y - 10, 22, 30, skin, width=5)
+    if look.get("ruff"):  # pleated collar
+        pen.blob(cx, neck_y + 8, 118, 36, (250, 250, 246), width=6, lumps=[(11, 0.09, 0)], amp=0.8)
     head_pts = pen.blob(hx, hy, hrx, hry, skin, width=7, lumps=lump, amp=1.3)
     top_y = min(p[1] for p in head_pts)
 
@@ -305,6 +364,12 @@ def draw_character(look, mood, mouth, pose, face, boil, blink=False):
             pen.blob(ex, eye_y + er + 30, 22, 11, (240, 140, 140), width=0, amp=0.4)
     # mouth
     mx, my = hx + f * 22, hy + hry * 0.52
+    if look.get("beard"):
+        bcol = hexc(look.get("beard") if isinstance(look.get("beard"), str) else None, hairc)
+        drop = look.get("beard_len", 60)
+        pen.poly([(hx - hrx * 0.93, hy + 24), (hx - hrx * 0.5, hy + hry * 0.36), (mx, my - 40), (hx + hrx * 0.62, hy + hry * 0.36),
+                  (hx + hrx * 0.93, hy + 24), (hx + hrx * 0.72, hy + hry * 0.8), (hx + f * 14, hy + hry + drop),
+                  (hx - hrx * 0.72, hy + hry * 0.8)], fill=bcol, width=6)
     if mouth == 0:
         if mood in ("happy", "smug", "crazy"):
             pen.curve(mx - 44, my - 6, mx + 44, my - 6 - (12 if mood == "smug" else 0), 26, width=6)
@@ -390,11 +455,43 @@ def draw_character(look, mood, mouth, pose, face, boil, blink=False):
         bx = hx + f * hrx * 0.2
         pen.poly([(bx, hy - hry * 0.38), (bx + f * 190, hy - hry * 0.32), (bx + f * 180, hy - hry * 0.22),
                   (bx, hy - hry * 0.25)], fill=cc, width=6)
+    elif hair == "kolpak":  # tall cloth hat with a fur rim and a feather
+        kc = hexc(look.get("cap_color"), (160, 40, 50))
+        pen.poly([(hx - hrx * 0.86, hy - hry * 0.5), (hx - hrx * 0.62, top_y - 74), (hx + hrx * 0.62, top_y - 60),
+                  (hx + hrx * 0.86, hy - hry * 0.5)], fill=kc, width=7)
+        pen.curve(hx + f * hrx * 0.45, hy - hry * 0.66, hx + f * hrx * 1.0, top_y - 92, -30, width=11, color=(245, 245, 240))
+        pen.blob(hx, hy - hry * 0.52, hrx * 1.05, 34, hexc(look.get("fur"), (96, 66, 44)), width=6, lumps=[(13, 0.06, 0)])
+    elif hair == "beret":  # flat court hat with a feather
+        pen.poly([(hx - hrx * 0.98, hy + 6), (hx - hrx * 0.9, hy - hry * 0.5), (hx - hrx * 0.62, hy - hry * 0.4)], fill=hairc, width=5)
+        pen.poly([(hx + hrx * 0.98, hy + 6), (hx + hrx * 0.9, hy - hry * 0.5), (hx + hrx * 0.62, hy - hry * 0.4)], fill=hairc, width=5)
+        pen.curve(hx - f * hrx * 0.3, top_y + 6, hx - f * hrx * 1.35, top_y - 40, -58, width=16, color=(250, 250, 246))
+        pen.blob(hx, hy - hry * 0.68, hrx * 1.08, hry * 0.33, hexc(look.get("cap_color"), (60, 40, 90)), width=7, lumps=lump)
+    elif hair == "helmet":  # open knight's helmet
+        steel = hexc(look.get("cap_color"), (176, 184, 196))
+        pen.poly([(hx - hrx * 1.08, hy + 40), (hx - hrx * 1.04, hy - hry * 0.45), (hx - hrx * 0.55, top_y - 12), (hx, top_y - 58),
+                  (hx + hrx * 0.55, top_y - 12), (hx + hrx * 1.04, hy - hry * 0.45), (hx + hrx * 1.08, hy + 40),
+                  (hx + hrx * 0.84, hy + 20), (hx + hrx * 0.8, hy - hry * 0.4), (hx - hrx * 0.8, hy - hry * 0.4),
+                  (hx - hrx * 0.84, hy + 20)], fill=steel, width=7)
+        if look.get("plume"):
+            pen.curve(hx, top_y - 56, hx - f * hrx * 1.1, top_y - 6, -64, width=20, color=hexc(look["plume"], (210, 50, 50)))
+    elif hair == "hardhat":
+        cc = hexc(look.get("cap_color"), (245, 190, 40))
+        arc = cap(0, 0, hry * 0.38)
+        pen.poly(arc, fill=cc, width=7)
+        pen.poly([(hx - hrx * 1.12, hy - hry * 0.4), (hx + hrx * 1.12, hy - hry * 0.4), (hx + hrx * 1.12, hy - hry * 0.28),
+                  (hx - hrx * 1.12, hy - hry * 0.28)], fill=cc, width=6)
     elif hair == "scarf":  # headscarf
         sc = hexc(look.get("scarf_color"), (200, 70, 90))
         pen.blob(hx, hy - 30, hrx * 1.12, hry * 0.95, sc, width=6, lumps=lump, amp=1.2)
         pen.blob(hx, hy + 40, hrx * 0.78, hry * 0.78, skin, width=0, amp=0.5)
         pen.poly([(hx - 30, hy + hry * 0.85), (hx + 30, hy + hry * 0.85), (hx + 10, hy + hry * 1.1)], fill=sc, width=5)
+    if look.get("crown"):  # sits on top of any hair
+        gold = (250, 205, 60)
+        w_, y_ = hrx * 0.72, top_y + 26
+        pts = [(hx - w_, y_)] + [(hx - w_ * 1.12 + k * w_ * 0.56, y_ - (104 if k % 2 == 0 else 48)) for k in range(5)] + [(hx + w_, y_)]
+        pen.poly(pts, fill=gold, width=7)
+        for k in (0, 2, 4):
+            pen.dot(hx - w_ * 1.12 + k * w_ * 0.56, y_ - 108, 11, (214, 58, 48))
     # held item in the front hand
     item = look.get("_item")
     if item:
@@ -420,6 +517,30 @@ def draw_character(look, mood, mouth, pose, face, boil, blink=False):
             for k in range(-3, 4):
                 pen.curve(x + f * 10, fy - 44, x + f * 10 + k * 16, fy, k * 3, width=9, color=(150, 165, 185))
             pen.poly([(x + f * 10 - 24, fy - 52), (x + f * 10 + 24, fy - 52), (x + f * 10 + 24, fy - 36), (x + f * 10 - 24, fy - 36)], fill=(90, 130, 190), width=4)
+        elif item in ("sword", "swords"):
+            for dx in ((0,) if item == "sword" else (-f * 26, f * 26)):
+                xx = x + dx
+                pen.poly([(xx - 11, y - 18), (xx - 9, y - 250), (xx + f * 3, y - 282), (xx + 11, y - 250), (xx + 11, y - 18)],
+                         fill=(214, 220, 228), width=5)
+                pen.poly([(xx - 42, y - 16), (xx + 42, y - 16)], width=11, closed=False, color=(120, 86, 46))
+                pen.poly([(xx, y - 14), (xx, y + 40)], width=11, closed=False, color=(120, 86, 46))
+        elif item == "shovel":
+            pen.poly([(x, y - 190), (x + f * 6, y + 150)], width=11, closed=False, color=(160, 110, 60))
+            pen.poly([(x - 44, y + 140), (x + 56, y + 140), (x + 50, y + 235), (x + 6, y + 268), (x - 38, y + 235)],
+                     fill=(150, 158, 170), width=6)
+        elif item == "box":
+            pen.poly([(x - 76, y - 82), (x + 76, y - 78), (x + 74, y + 46), (x - 78, y + 42)], fill=(206, 160, 104), width=6)
+            pen.poly([(x, y - 80), (x - 2, y + 44)], width=12, closed=False, color=(170, 124, 74))
+        elif item == "slab":  # stone tile
+            pen.poly([(x - 92, y - 96), (x + 84, y - 104), (x + 92, y + 40), (x - 84, y + 48)], fill=(226, 224, 220), width=7)
+            pen.curve(x - 60, y - 60, x + 60, y + 10, 24, width=4, color=(168, 168, 176))
+        elif item == "column":
+            pen.poly([(x - 34, y - 330), (x + 34, y - 330), (x + 30, y + 90), (x - 30, y + 90)], fill=(206, 120, 98), width=7)
+            for yy in (-352, 88):
+                pen.poly([(x - 54, y + yy), (x + 54, y + yy), (x + 54, y + yy + 34), (x - 54, y + yy + 34)], fill=(232, 226, 214), width=6)
+        elif item == "sack":
+            pen.blob(x, y + 26, 74, 84, (178, 140, 92), width=7, lumps=[(3, 0.06, 0.5)])
+            pen.poly([(x - 28, y - 50), (x + 28, y - 50), (x + 40, y - 92), (x - 40, y - 92)], fill=(178, 140, 92), width=6)
         elif item == "spoon":
             pen.poly([(x, y + 20), (x + f * 10, y - 90)], width=7, closed=False, color=(160, 110, 60))
             pen.blob(x + f * 12, y - 110, 22, 30, (160, 110, 60), width=5)
@@ -436,8 +557,12 @@ def draw_character(look, mood, mouth, pose, face, boil, blink=False):
 # ---------------------------------------------------------------- backgrounds
 WALLS = {"kitchen": (247, 226, 170), "room": (196, 214, 236), "classroom": (226, 236, 214), "office": (222, 222, 230),
          "shop": (245, 236, 220), "street": (150, 205, 240), "bus": (226, 222, 200), "urzad": (228, 220, 200),
-         "plain": (243, 239, 230), "night": (40, 44, 70), "bathroom": (200, 228, 236), "stairs": (210, 196, 176), "park": (160, 215, 245)}
+         "plain": (243, 239, 230), "night": (40, 44, 70), "bathroom": (200, 228, 236), "stairs": (210, 196, 176), "park": (160, 215, 245),
+         "castle": (206, 198, 186), "field": (176, 220, 244), "forest": (190, 220, 190), "road": (44, 52, 84),
+         "manor": (236, 220, 188), "river": (186, 222, 240)}
 FLOORS = {"kitchen": (200, 160, 120), "street": (150, 150, 155), "park": (120, 190, 100), "night": (30, 30, 45),
+          "castle": (150, 140, 130), "field": (190, 196, 96), "forest": (104, 142, 80), "road": (70, 74, 70),
+          "manor": (156, 112, 74), "river": (214, 196, 140),
           "bus": (120, 120, 125), "stairs": (170, 150, 130), "urzad": (180, 170, 150)}
 
 
@@ -606,6 +731,69 @@ def _room(bg, boil, opts):
             pen.poly([(x - 25, FLOOR - 70), (x - 20, FLOOR - 420), (x + 20, FLOOR - 420), (x + 25, FLOOR - 70)], fill=(140, 90, 60), width=6)
             pen.blob(x, FLOOR - 520, r, r * 0.85, (90, 170, 80), width=7, lumps=[(5, 0.08, 1.0)])
         pen.blob(820, 330, 80, 80, (255, 220, 80), width=6)
+    elif bg == "castle":
+        for r_, y in enumerate(range(360, FLOOR - 60, 130)):
+            pen.poly([(0, y), (W, y + 4)], width=3, closed=False, color=tuple(c - 28 for c in wall))
+            for x in range(90 + (r_ % 2) * 110, W, 220):
+                pen.poly([(x, y), (x + 2, y + 130)], width=3, closed=False, color=tuple(c - 28 for c in wall))
+        for x in (190, 890):
+            sky = (40, 50, 90) if opts.get("night") else (170, 220, 250)
+            pen.poly([(x - 80, 860), (x - 80, 580), (x - 56, 500), (x, 455), (x + 56, 500), (x + 80, 580), (x + 80, 860)], fill=sky, width=8)
+            pen.poly([(x, 455), (x, 860)], width=6, closed=False)
+            pen.poly([(x - 80, 660), (x + 80, 660)], width=6, closed=False)
+        pen.poly([(455, 420), (625, 420), (625, 860), (540, 930), (455, 860)], fill=hexc(opts.get("banner"), (196, 48, 52)), width=8)
+        pen.poly([(540, 520), (590, 620), (540, 740), (490, 620)], fill=(250, 245, 235), width=6)
+    elif bg == "field":
+        for x, r in ((180, 300), (620, 380), (1000, 260)):
+            pen.blob(x, FLOOR - 40, r, r * 0.42, (150, 190, 100), width=6)
+        pen.poly([(-20, FLOOR - 62), (W + 20, FLOOR - 72), (W + 20, H + 20), (-20, H + 20)], fill=floor, width=7)
+        pen.blob(850, 340, 92, 92, (255, 214, 60), width=7)
+        for k in range(10):
+            a = k * math.pi / 5
+            pen.poly([(850 + 118 * math.cos(a), 340 + 118 * math.sin(a)), (850 + 158 * math.cos(a), 340 + 158 * math.sin(a))],
+                     width=8, closed=False, color=(240, 180, 40))
+        for x in range(60, W, 150):
+            pen.curve(x, FLOOR + 90, x + 26, FLOOR + 40, -16, width=5, color=(140, 150, 60))
+        if opts.get("tents"):
+            for x, w, c in ((150, 190, (238, 232, 214)), (560, 170, (206, 80, 70)), (930, 200, (238, 232, 214))):
+                pen.poly([(x - w, FLOOR - 64), (x, FLOOR - 64 - w * 1.5), (x + w, FLOOR - 64)], fill=c, width=8)
+                pen.poly([(x - 34, FLOOR - 64), (x, FLOOR - 64 - w * 0.75), (x + 34, FLOOR - 64)], fill=(90, 74, 60), width=6)
+    elif bg in ("forest", "road"):
+        leaf, trunk = ((84, 140, 76), (120, 82, 54)) if bg == "forest" else ((34, 60, 58), (40, 38, 44))
+        for x, h_ in ((60, 900), (330, 780), (560, 860), (800, 760), (1020, 920)):
+            pen.poly([(x - 24, FLOOR - 66), (x - 18, FLOOR - 380), (x + 18, FLOOR - 380), (x + 24, FLOOR - 66)], fill=trunk, width=6)
+            for k in range(3):
+                w_ = 170 - k * 42
+                yb = FLOOR - 300 - k * (h_ - 380) / 3.2
+                pen.poly([(x - w_, yb), (x, yb - 240), (x + w_, yb)], fill=leaf, width=7)
+        if bg == "road":
+            pen.blob(840, 360, 78, 78, (250, 245, 200), width=5)
+            for _ in range(16):
+                pen.dot(rng.uniform(0, W), rng.uniform(300, 620), rng.uniform(2, 5), (250, 250, 220))
+    elif bg == "manor":
+        for y in range(420, FLOOR - 60, 120):
+            pen.poly([(0, y), (W, y + 5)], width=5, closed=False, color=(196, 170, 126))
+        pen.poly([(120, 480), (400, 480), (400, 780), (120, 780)], fill=(170, 220, 250), width=8)
+        pen.poly([(260, 480), (260, 780)], width=6, closed=False)
+        pen.blob(800, 580, 96, 70, (150, 104, 66), width=7)  # antlers on a board
+        for s_ in (-1, 1):
+            pen.curve(800 + s_ * 20, 560, 800 + s_ * 170, 410, 40, width=13, color=(226, 206, 170))
+            pen.curve(800 + s_ * 100, 510, 800 + s_ * 96, 400, 10, width=11, color=(226, 206, 170))
+        pen.poly([(330, 1270), (760, 1270), (760, 1320), (330, 1320)], fill=(150, 100, 60), width=7)
+        for x in (370, 720):
+            pen.poly([(x, 1320), (x, FLOOR - 50)], width=16, closed=False, color=(120, 80, 50))
+        pen.poly([(500, 1180), (560, 1180), (552, 1268), (508, 1268)], fill=(222, 176, 70), width=6)
+    elif bg == "river":
+        pen.poly([(-20, 1120), (W + 20, 1110), (W + 20, FLOOR - 66), (-20, FLOOR - 62)], fill=(96, 150, 190), width=7)
+        for k in range(9):
+            x = (k * 263) % W
+            pen.curve(x, 1190 + k * 44, x + 110, 1190 + k * 44, -18, width=5, color=(190, 220, 236))
+        for x, w, h_ in ((60, 190, 210), (300, 130, 330), (470, 220, 180), (720, 120, 380), (880, 230, 230)):
+            pen.poly([(x, 1118), (x, 1118 - h_), (x + w / 2, 1118 - h_ - 90), (x + w, 1118 - h_), (x + w, 1118)], fill=(214, 176, 140), width=6)
+        if opts.get("boat"):
+            pen.poly([(110, 1420), (970, 1410), (880, 1590), (200, 1596)], fill=(140, 92, 56), width=9)
+            pen.poly([(540, 1416), (540, 1000)], width=14, closed=False, color=(110, 72, 44))
+            pen.poly([(556, 1020), (800, 1310), (556, 1330)], fill=(246, 240, 224), width=7)
     elif bg == "night":
         for _ in range(30):
             pen.dot(rng.uniform(0, W), rng.uniform(0, FLOOR - 300), rng.uniform(2, 5), (250, 250, 220))
@@ -632,13 +820,13 @@ def text_block(text, fnt, maxw, d):
     return lines
 
 
-def bubble_layout(text, shout):
+def bubble_layout(text, shout, maxw=660):
     d = ImageDraw.Draw(Image.new("RGB", (1, 1)))
     size = int((80 if shout else 78) * TXT)
     while True:
         f = bang(size) if shout else hand(size)
         disp = text.upper() if shout else text
-        lines = text_block(disp, f, 660 * (1.0 if TXT == 1 else 1.6), d)
+        lines = text_block(disp, f, maxw * (1.0 if TXT == 1 else 1.6), d)
         if len(lines) <= 3 or size < 50:
             break
         size -= 6
@@ -649,10 +837,11 @@ def bubble_layout(text, shout):
 
 def draw_bubble(text, nwords, shout, tail_to, center, boil, narrator=False):
     """Speech bubble with the first `nwords` words shown: (RGBA image, (x, y) where to paste it on the frame)."""
-    f, lines, lh, tw = bubble_layout(text, shout)
+    f, lines, lh, tw = bubble_layout(text, shout, 860 if narrator else 660)  # the narrator box may span the frame
     bw, bh = tw + 90, lh * len(lines) + 70
     cx, cy = center
-    cx = min(max(cx, bw / 2 + 30), W - 150 - bw / 2 + 120)
+    if not narrator:
+        cx = min(max(cx, bw / 2 + 30), W - 150 - bw / 2 + 120)
     x0, x1 = cx - bw * 0.78 - 12, cx + bw * 0.78 + 12
     y0, y1 = cy - bh * 0.9 - 12, cy + bh * 0.9 + 12
     if tail_to:
@@ -826,6 +1015,17 @@ def sfx(name, seed=0):
         y += rng.normal(0, 0.25, len(tt))
         gate = np.clip(np.sin(2 * np.pi * tt / 0.5) * 6, 0, 1)
         return 0.16 * y * gate
+    if name == "cluck":  # hen: three short notes and a long one
+        out = []
+        for d_, f0 in ((0.08, 620), (0.08, 640), (0.08, 610), (0.3, 760)):
+            tt = t(d_)
+            f = f0 * (1 + 0.45 * np.sin(np.pi * tt / d_))
+            ph = 2 * np.pi * np.cumsum(f) / SR
+            out += [0.2 * (np.sin(ph) + 0.5 * np.sin(2 * ph) + 0.3 * np.sin(3 * ph)) * np.sin(np.pi * tt / d_) ** 0.5, np.zeros(int(0.07 * SR))]
+        return np.concatenate(out)
+    if name == "clang":  # metal on metal
+        tt = t(0.9)
+        return 0.2 * sum(np.sin(2 * np.pi * fr * tt) * np.exp(-tt * dk) for fr, dk in ((812, 7), (1370, 9), (2210, 12), (3480, 16)))
     if name == "tick":
         tt = t(0.05)
         return 0.3 * np.sin(2 * np.pi * 2000 * tt) * np.exp(-tt * 80)
@@ -863,6 +1063,14 @@ def music(seconds, seed=0, bpm=112):
     return out[: int(seconds * SR)]
 
 
+def repitch(wav, factor):
+    """Same length, different pitch (factor 1.2 = higher): lets one narrator voice play several characters."""
+    r = subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "f32le", "-ar", str(SR), "-ac", "1", "-i", "-", "-af",
+                        f"asetrate={int(SR * factor)},aresample={SR},atempo={1 / factor:.4f}", "-f", "f32le", "-ac", "1", "-"],
+                       input=wav.astype("<f4").tobytes(), capture_output=True, check=True)
+    return np.frombuffer(r.stdout, dtype="<f4").astype(np.float32)
+
+
 # ---------------------------------------------------------------- main
 def ease(x):
     x = min(1.0, max(0.0, x))
@@ -876,7 +1084,13 @@ def render_cartoon(ep, epdir, out, fake=False):
     fmt = ep.get("format", "short")
     set_format(fmt)
     cast = ep["cast"]
-    voices = {cid: Voice({"voice": c.get("voice", {}), "lang": lang}, work / "tts", fake=fake) for cid, c in cast.items()}
+    voices, shared = {}, {}  # characters with the same voice (apart from pitch) share one loaded model
+    for cid, c in cast.items():
+        cfg = {k: v for k, v in c.get("voice", {}).items() if k != "pitch"}
+        key = json.dumps(cfg, sort_keys=True)
+        if key not in shared:
+            shared[key] = Voice({"voice": cfg, "lang": lang}, work / "tts", fake=fake)
+        voices[cid] = shared[key]
     beats = ep["beats"]
     accent = hexc(ep.get("accent"), (255, 214, 60))
     scale = ep.get("char_scale", 1.0 if fmt == "long" else 1.18)
@@ -902,6 +1116,9 @@ def render_cartoon(ep, epdir, out, fake=False):
             who = ln["who"]
             say = ln.get("say", ln["text"])
             wav = voices[who].say(say) if not ln.get("silent") else np.zeros(int(SR * ln.get("dur", 1.0)), np.float32)
+            pitch = float((cast[who].get("voice") or {}).get("pitch", 1.0))
+            if pitch != 1.0 and not ln.get("silent"):
+                wav = repitch(wav, pitch)
             done += 1
             print(f"line {done}/{total_lines} {who} ({len(wav) / SR:.1f}s)", flush=True)
             if ln.get("sfx") and ln.get("sfx_at", "start") == "start":
@@ -925,7 +1142,7 @@ def render_cartoon(ep, epdir, out, fake=False):
     if note_at is not None:
         audio_parts.append((note_at, sfx("pop", 0), 1.0))
     total = t + ep.get("tail", 0.4 if note_at is None else 1.7)
-    reports = [r for v in voices.values() for r in v.report]
+    reports = [r for v in shared.values() for r in v.report]
     (out / "qa.json").write_text(json.dumps({"lines": reports, "flagged": [r for r in reports if r["wer"] > 0.25]},
                                             ensure_ascii=False, indent=1), encoding="utf-8")
 
@@ -970,7 +1187,8 @@ def render_cartoon(ep, epdir, out, fake=False):
 
     def bg_img(bi, boil):
         b = beats[bi]
-        key = (json.dumps({k: b.get(k) for k in ("bg", "wall", "floor", "sign", "board", "poster", "night", "card", "color", "tree", "tree_x", "lights", "table", "fish")}, ensure_ascii=False), boil)
+        key = (json.dumps({k: b.get(k) for k in ("bg", "wall", "floor", "sign", "board", "poster", "night", "card", "color", "tree", "tree_x", "lights", "table", "fish",
+                                                 "banner", "tents", "boat")}, ensure_ascii=False), boil)
         if key not in bg_cache:
             if b.get("card"):
                 bg_cache[key] = card_image(b["card"], boil, hexc(b.get("color"), (230, 80, 60)))
