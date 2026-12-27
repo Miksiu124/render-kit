@@ -539,6 +539,17 @@ def draw_character(look, mood, mouth, pose, face, boil, blink=False):
         elif item == "box":
             pen.poly([(x - 76, y - 82), (x + 76, y - 78), (x + 74, y + 46), (x - 78, y + 42)], fill=(206, 160, 104), width=6)
             pen.poly([(x, y - 80), (x - 2, y + 44)], width=12, closed=False, color=(170, 124, 74))
+        elif item == "milk":  # carton with a smiling cow
+            pen.poly([(x - 54, y - 112), (x + 54, y - 112), (x + 52, y + 46), (x - 54, y + 46)], fill=(248, 248, 244), width=6)
+            pen.poly([(x - 54, y - 112), (x - 22, y - 156), (x + 22, y - 156), (x + 54, y - 112)], fill=(90, 150, 220), width=6)
+            for s_ in (-1, 1):
+                pen.blob(x + s_ * 38, y - 72, 12, 8, (60, 56, 56), width=3, n=12)
+            pen.blob(x, y - 60, 30, 30, (255, 255, 255), width=4, n=20)
+            pen.blob(x + 13, y - 70, 12, 13, (60, 56, 56), width=2, n=14)
+            pen.dot(x - 11, y - 68, 4)
+            pen.dot(x + 12, y - 68, 4, (255, 255, 255))
+            pen.blob(x, y - 42, 21, 13, (245, 178, 182), width=3, n=16)
+            pen.curve(x - 12, y - 45, x + 12, y - 45, 9, width=3)
         elif item == "slab":  # stone tile
             pen.poly([(x - 92, y - 96), (x + 84, y - 104), (x + 92, y + 40), (x - 84, y + 48)], fill=(226, 224, 220), width=7)
             pen.curve(x - 60, y - 60, x + 60, y + 10, 24, width=4, color=(168, 168, 176))
