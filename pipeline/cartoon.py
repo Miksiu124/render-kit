@@ -550,6 +550,14 @@ def draw_character(look, mood, mouth, pose, face, boil, blink=False):
             pen.dot(x + 12, y - 68, 4, (255, 255, 255))
             pen.blob(x, y - 42, 21, 13, (245, 178, 182), width=3, n=16)
             pen.curve(x - 12, y - 45, x + 12, y - 45, 9, width=3)
+        elif item == "towel":
+            pen.poly([(x - 62, y - 26), (x + 62, y - 20), (x + 56, y + 168), (x - 66, y + 160)], fill=(244, 170, 190), width=6)
+            for yy in (112, 132):
+                pen.poly([(x - 63, y + yy), (x + 57, y + yy + 6)], width=6, closed=False, color=(255, 248, 240))
+        elif item == "thermometer":
+            pen.poly([(x - 12, y + 10), (x - 12, y - 128), (x + 12, y - 128), (x + 12, y + 10)], fill=(250, 250, 250), width=5)
+            pen.poly([(x, y - 8), (x, y - 96)], width=8, closed=False, color=(214, 58, 48))
+            pen.blob(x, y - 142, 11, 18, (170, 178, 190), width=4, n=14)
         elif item == "slab":  # stone tile
             pen.poly([(x - 92, y - 96), (x + 84, y - 104), (x + 92, y + 40), (x - 84, y + 48)], fill=(226, 224, 220), width=7)
             pen.curve(x - 60, y - 60, x + 60, y + 10, 24, width=4, color=(168, 168, 176))
